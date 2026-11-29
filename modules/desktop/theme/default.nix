@@ -26,7 +26,11 @@ let
 
   isDark = osConfig.stylix.polarity == "dark";
 
-  gtkThemeName = if isDark then "Tokyonight-Dark" else "Arc-Light";
+  # Must name an installed theme: the old "Tokyonight-Dark" / "Arc-Light"
+  # were not installed, so X11 GTK apps fell back to GTK's built-in light
+  # Adwaita (and Bambu Studio, which takes dark mode from the GTK theme,
+  # came up light). Stylix themes GTK as adw-gtk3 + a generated gtk.css.
+  gtkThemeName = config.gtk.theme.name;
 
   # Single source of truth: stylix.icons already drives gtk.iconTheme and
   # qt6ct's Appearance/icon_theme. Read the same names here so xsettingsd
@@ -238,6 +242,15 @@ in
   '' else "";
 
   # --- xsettingsd (driven by Stylix colors) ---
+  # Not under niri. There xwayland-satellite is the XSETTINGS manager and
+  # publishes Xft/DPI and window scale from the live output scale (smallest
+  # across outputs, updated on hotplug); X11 GTK apps then take theme, icons,
+  # cursor and font from ~/.config/gtk-3.0/settings.ini, same as Wayland GTK
+  # apps. xsettingsd would steal the selection and pin every host to 192 dpi
+  # / scale 1. niri imports XDG_CURRENT_DESKTOP into the user manager before
+  # it starts any session services, so this condition is reliable. Still
+  # used by the Hyprland and i3 sessions, which have no settings manager.
+  systemd.user.services.xsettingsd.Unit.ConditionEnvironment = "!XDG_CURRENT_DESKTOP=niri";
   services.xsettingsd = {
     enable = true;
     settings = {
