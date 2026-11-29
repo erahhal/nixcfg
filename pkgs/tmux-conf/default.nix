@@ -2,13 +2,13 @@
 
 stdenv.mkDerivation rec {
   pname = "tmux-conf";
-  version = "c318d0834ffaa200ec959d812225da5aa191bee8";
+  version = "58a3dcc0d718ec0fa1c0d5a2fddd640a1ad7a5b7";
 
   src = fetchFromGitHub {
     owner = "gpakosz";
     repo = ".tmux";
     rev = version;
-    sha256 = "1dsh2985gvjwpaxqjxdkw3cdq63a2cs8p4x4y0ph3pf1y3cdi818";
+    sha256 = "0zky4qkndrs645xnxh6498zc8yj7y581sg72hh0h7b31a5jxng30";
   };
 
   # If phases is defined, it only runs the listed phases

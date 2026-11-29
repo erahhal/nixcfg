@@ -29,6 +29,22 @@
       colors-dark = {
         alpha = 1.0;
       };
+
+      # Agent notifications. Claude Code sends OSC 99 (preferredNotifChannel
+      # = "kitty", modules/programs/ai-coding), passed out of tmux by
+      # allow-passthrough. foot drops a notification while its window has
+      # focus by default, but the agent that finished is usually in another
+      # tmux window of the focused foot, so show them regardless.
+      desktop-notifications = {
+        inhibit-when-focused = "no";
+      };
+
+      # A BEL from any pane (tmux forwards them, bell-action any) flags the
+      # window to the compositor when it's unfocused, for tools that
+      # notify by bell (e.g. Codex with notification_method = "bel").
+      bell = {
+        urgent = "yes";
+      };
     };
   };
 }

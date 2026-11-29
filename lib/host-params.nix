@@ -999,6 +999,28 @@
           will not survive the next session.
         '';
       };
+      claudeRemoteControl = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Make every interactive `claude` session on this host reachable
+          from the Claude app and claude.ai/code (Remote Control,
+          `remoteControlAtStartup`), with phone pushes when a session needs
+          you or Claude decides to ping you.
+
+          THIS ALSO MOVES THE HOST OFF THE SHARED TOKEN. Remote Control only
+          works with the host's own claude.ai login, the one `/login` stores
+          in ~/.claude/.credentials.json, never with CLAUDE_CODE_OAUTH_TOKEN.
+          And while that token is exported Claude Code never uses the stored
+          login, so it never refreshes it: on antikythera it had lapsed
+          within days of the last /login (seen 2026-11-29). So the token is
+          not exported here, and the host needs one `/login` after this is
+          turned on.
+
+          claude-local and claude-openrouter can't use Remote Control (they
+          point at a non-Anthropic endpoint) and are unaffected.
+        '';
+      };
 
       ## WHERE THE FLEET IS ANSWERED FROM, which is not where the card is.
       ##

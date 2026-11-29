@@ -65,6 +65,20 @@ let
     tmux_conf_theme_window_status_current_attr="bold"
     tmux_conf_theme_window_status_current_format="#[fg=#${colors.base0D},bg=#${colors.base00}]${plRoundLeft}#[fg=#${colors.base00},bg=#${colors.base0D},bold]#I:#W#[fg=#${colors.base0D},bg=#${colors.base01}]${plRoundRight}"
   '';
+  # <prefix> a " / <prefix> a %: fork the Claude Code session in this pane
+  # into a new split (see claude-fork.sh).
+  claudeForkInputs = with pkgs; [ coreutils gawk gnused jq procps tmux ];
+  tmux-claude-fork = pkgs.writeShellApplication {
+    name = "tmux-claude-fork";
+    runtimeInputs = claudeForkInputs;
+    # The PATH prefix writeShellApplication adds, so the script can keep it
+    # out of the pane it creates.
+    text = ''
+      fork_path_prefix="${lib.makeBinPath claudeForkInputs}"
+    '' + builtins.readFile ./claude-fork.sh;
+  };
+  claudeFork = "${tmux-claude-fork}/bin/tmux-claude-fork";
+
   tmux-conf = pkgs.callPackage ../../../pkgs/tmux-conf {};
   tmuxConfBase = builtins.readFile "${tmux-conf}/.tmux.conf";
   tmuxConfLocal = builtins.readFile "${tmux-conf}/.tmux.conf.local";
@@ -79,6 +93,12 @@ let
   ##   * Order of config in tmux config matters
   ##   * Some theme changes are patched in tmux.conf.local
   ##   * them tmux.conf.local is stitched together with personal config, then further theming
+  ##   * personal config goes INSIDE the template, just above its `# EOF`
+  ##     marker, not appended at the end. gpakosz also runs this file as a
+  ##     shell script (`cut -c3- | sh`): line 1 to `# EOF` is a quoted
+  ##     here-document the shell skips, and the custom-variable functions
+  ##     after it end at `# "$@"`. Anything below that line runs as shell
+  ##     commands each time gpakosz probes the file.
   tmuxConfLocalThemed = builtins.replaceStrings ["[THEME_COLORS_TOKEN]"] [theme-colors] tmuxConfLocal;
   tmuxConfEllis = ''
     # -- Ellis' Settings -----------------------------------------------------------
@@ -222,9 +242,30 @@ let
 
     set -g extended-keys on
     set -g extended-keys-format csi-u
+
+    ## Let programs send escape sequences straight to the terminal, wrapped
+    ## in tmux's DCS passthrough. Claude Code's terminal docs ask for it, and
+    ## it carries desktop notifications, clipboard writes from tools that
+    ## wrap their own (opencode) and inline images. `all`, not `on`: `on`
+    ## only passes them from a visible pane, and the notification that
+    ## matters comes from an agent in a window you're not looking at.
+    set -g allow-passthrough all
+
+    ## Fork the Claude Code session running in this pane into a new split,
+    ## same flags and environment, via `claude --resume <id> --fork-session`.
+    ## <prefix> a "  stacked, like <prefix> "
+    ## <prefix> a %  side by side, like <prefix> %
+    ## Shows a message instead when the pane isn't running Claude Code.
+    bind a switch-client -T claude-fork
+    bind -T claude-fork '"' run-shell "${claudeFork} split '#{pane_id}' -v"
+    bind -T claude-fork '%' run-shell "${claudeFork} split '#{pane_id}' -h"
  '';
 
-  tmuxConf = theme-colors + tmuxConfLocalThemed + tmuxConfEllis + theme-status;
+  eofMarker = "# # /!\\ do not remove the following line\n# EOF\n";
+  tmuxConf =
+    assert lib.assertMsg (lib.hasInfix eofMarker tmuxConfLocalThemed)
+      "tmux: gpakosz's .tmux.conf.local lost its '# EOF' marker; re-check where personal config is spliced in";
+    builtins.replaceStrings [ eofMarker ] [ (tmuxConfEllis + theme-status + "\n" + eofMarker) ] tmuxConfLocalThemed;
 in
 {
   home.packages = with pkgs; [
@@ -235,6 +276,24 @@ in
     tmuxPlugins.resurrect
     tmuxPlugins.sensible
   ];
+  ## Claude Code's agent view (`claude agents`, `claude attach`) always
+  ## draws fullscreen on the alternate screen, whatever `tui` says, and the
+  ## config above turns tmux's alternate-screen off, so it would paint over
+  ## the pane's normal screen and leave its frames behind. Switch the
+  ## alternate screen on for that pane while one runs.
+  programs.zsh.initContent = ''
+    claude() {
+      if [[ -n $TMUX_PANE && ( $1 == agents || $1 == attach ) ]]; then
+        tmux set-option -p -t "$TMUX_PANE" alternate-screen on
+        command claude "$@"
+        local rc=$?
+        tmux set-option -p -u -t "$TMUX_PANE" alternate-screen
+        return $rc
+      fi
+      command claude "$@"
+    }
+  '';
+
   home.file.".tmux.conf".text = tmuxConfBase;
   home.file.".tmux.conf.local".text = tmuxConf;
 }

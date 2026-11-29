@@ -64,6 +64,7 @@ let
   ## the background one, and its 60s deadline is what a slow prefill loses.
   claudeAutoModeModels = config.hostParams.aiCoding.claudeAutoModeModels;
   claudePermissionMode = config.hostParams.aiCoding.claudePermissionMode;
+  claudeRemoteControl = config.hostParams.aiCoding.claudeRemoteControl;
 
   ## What every *-local harness defaults to. One option, read in three
   ## places, so they cannot drift apart the way they did.
@@ -800,9 +801,52 @@ ${claudeCompactCase}
   # commit messages. statusLine points at the claude-statusbar flake's `cs`
   # binary (see home.packages); on Netflix hosts nflx-nixcfg merges the same
   # `cs render` into ~/.claude and ~/.claude-vanilla.
-  claudeManagedSettings = builtins.toJSON {
+  claudeManagedSettings = builtins.toJSON ({
     includeCoAuthoredBy = false;
     statusLine = (builtins.fromJSON claudeStatusBarSettings).statusLine;
+  } // claudeTerminalSettings // claudeAgentSettings
+    # See hostParams.aiCoding.claudeRemoteControl. The two push toggles are
+    # /config's "Push when actions required" / "Push when Claude decides";
+    # they only reach the phone through a Remote Control session.
+    // lib.optionalAttrs claudeRemoteControl {
+      remoteControlAtStartup = true;
+      inputNeededNotifEnabled = true;
+      agentPushNotifEnabled = true;
+    });
+
+  # Claude Code's own multi-agent features, picked over the third-party
+  # managers (2026-11-29). Agent view (`claude --bg`, `claude agents`,
+  # `claude attach`) is on by default and needs nothing here; tmux needs
+  # the alternate screen for it (see the zsh `claude` wrapper in
+  # modules/desktop/tmux). Agent teams are experimental and off unless
+  # this env var is set; teammateMode "auto" opens each teammate as a tmux
+  # split pane when the lead runs inside tmux, in-process elsewhere.
+  # Teammates inherit the lead's permission mode, bypass included. Plain
+  # `claude` only: claude-local culls its tools to save context, and a team
+  # there would just queue on one GPU slot.
+  claudeAgentSettings = {
+    env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1";
+    teammateMode = "auto";
+  };
+
+  # How claude and claude-local behave in the terminal. Both run inside
+  # tmux (modules/desktop/tmux), in foot or kitty.
+  #   tui = "default": the classic renderer, drawn in the normal screen, so
+  #     the conversation lands in tmux's scrollback. "fullscreen" draws on
+  #     the alternate screen, which that tmux config turns off
+  #     (alternate-screen off), so its frames were painted over the normal
+  #     screen and left behind. tmux 3.7+ passes synchronized output
+  #     through, which is what used to make the classic renderer flicker.
+  #   preferredNotifChannel = "kitty": desktop notifications as OSC 99.
+  #     "auto" only recognises Ghostty, iTerm2 and kitty, so under foot it
+  #     sent nothing; foot implements OSC 99 (foot-ctlseqs(7)). Inside tmux
+  #     Claude Code wraps it in tmux's DCS passthrough, so tmux needs
+  #     allow-passthrough, and foot needs
+  #     desktop-notifications.inhibit-when-focused=no to show one from an
+  #     agent in a background tmux window (modules/desktop/foot).
+  claudeTerminalSettings = {
+    tui = "default";
+    preferredNotifChannel = "kitty";
   };
 
   mergeClaudeSettings = pkgs.writeShellScript "claude-settings-merge" ''
@@ -811,8 +855,10 @@ ${claudeCompactCase}
     mkdir -p "$HOME/.claude"
     [ -s "$settings" ] || echo '{}' > "$settings"
     tmp=$(mktemp)
+    # Deep merge (`*`, as claude-local's does): `env` is an object, and a
+    # shallow `+` would drop any variable added to it by hand.
     ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg claudeManagedSettings} \
-      '. + $managed' "$settings" > "$tmp"
+      '. * $managed' "$settings" > "$tmp"
     mv "$tmp" "$settings"
   '';
 
@@ -1000,7 +1046,7 @@ ${claudeCompactCase}
     "TaskOutput"
   ];
 
-  claudeLocalManagedSettings = builtins.toJSON {
+  claudeLocalManagedSettings = builtins.toJSON (claudeTerminalSettings // {
     inherit (builtins.fromJSON claudeStatusBarSettings) statusLine;
     # Telemetry, crash reports and update checks off. THE KEYS ARE ENV
     # VARS, not settings fields — `telemetry`, `error_reporting` and
@@ -1027,7 +1073,7 @@ ${claudeCompactCase}
       [ "WebSearch" "mcp__genai__workflow_*" ]
       ++ claudeBuiltinsOffForLocal
       ++ map (t: "mcp__genai__${t}") genaiCodingTools.drop;
-  };
+  });
 
   # `*` rather than `+`: `+` replaces a whole top-level object, which would
   # drop any allow rules Claude Code has written next to our deny list.
@@ -1535,7 +1581,9 @@ in
     # ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY and apiKeyHelper, so the corp
     # `claude` (apiKeyHelper) keeps its gateway auth; it outranks /login, so
     # plain `claude` and `claude-vanilla` use it.
-    home.sessionVariablesExtra = lib.mkIf (claudeOauthTokenFile != null) ''
+    # Not on a claudeRemoteControl host, which uses its own /login instead
+    # (see that option for why the two can't coexist).
+    home.sessionVariablesExtra = lib.mkIf (claudeOauthTokenFile != null && !claudeRemoteControl) ''
       if [ -r "${claudeOauthTokenFile}" ]; then
         export CLAUDE_CODE_OAUTH_TOKEN="$(${pkgs.coreutils}/bin/cat "${claudeOauthTokenFile}")"
       fi

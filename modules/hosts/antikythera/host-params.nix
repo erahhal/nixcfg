@@ -114,6 +114,12 @@
       ];
     };
 
+    aiCoding = {
+      # The main Claude Code machine: its own /login instead of the shared
+      # token, and every session reachable from the phone/web.
+      claudeRemoteControl = true;
+    };
+
     programs = {
       # foot is launched directly from niri spawn-at-startup (see niri.nix)
       # because systemd user services cannot use setuid binaries like sudo
