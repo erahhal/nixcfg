@@ -37,6 +37,14 @@
       nfs-mounts.enable = true;
     };
 
+    ## The house's Home Display: boots into it instead of the desktop.
+    ## false gives the niri desktop back.
+    kiosk = {
+      enable = true;
+      ## The 3840x2160 panel, laid out as 1920x1080 (the desktop's scale 2).
+      scale = 2;
+    };
+
     gpu = {
       nvidia.enable = true;
       intel.enable = true;

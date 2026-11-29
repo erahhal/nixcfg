@@ -56,6 +56,15 @@
     # re-register here if we ever want to re-enable it on a host.
     # moonshine = import ../modules/programs/moonshine;
 
+    # Kiosk mode (hostParams.kiosk): this repo's switch plus HomeFree's
+    # Home Display kiosk module.
+    kiosk = {
+      imports = [
+        ../modules/kiosk
+        "${inputs.homefree-src}/modules/display-kiosk.nix"
+      ];
+    };
+
     # Services
     waydroid = import ../modules/services/waydroid;
     mediaserver-sender = import ../modules/services/mediaserver-sender;

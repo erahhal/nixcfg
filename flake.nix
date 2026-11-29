@@ -187,6 +187,14 @@
 
     nixvim-config.url = "git+https://git.homefree.host/homefree/nixvim-config";
 
+    # HomeFree, for its Home Display kiosk module (modules/display-kiosk.nix,
+    # used by hostParams.kiosk). Source only: the module needs nothing from
+    # HomeFree's flake, and its inputs would all land in this lock.
+    homefree-src = {
+      url = "git+https://git.homefree.host/homefree/homefree?shallow=1";
+      flake = false;
+    };
+
     plasma-manager = {
       url = "github:nix-community/plasma-manager";
       inputs.nixpkgs.follows = "nixpkgs";

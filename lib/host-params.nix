@@ -583,6 +583,36 @@
       };
     };
 
+    kiosk = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Boot straight into the HomeFree Home Display (a full-screen kiosk:
+          cage + Chromium on tty1, no login) instead of the desktop. Turns
+          the desktop's login screen (DMS) and Mullvad off. false gives the
+          host's normal desktop back. Needs `kiosk` in the host's module
+          list (flake-modules/hosts/<host>.nix). See modules/kiosk.
+        '';
+      };
+
+      url = lib.mkOption {
+        type = lib.types.str;
+        default = "https://display.homefree.host";
+        description = "The Home Display site the kiosk opens.";
+      };
+
+      scale = lib.mkOption {
+        type = lib.types.either lib.types.ints.positive lib.types.float;
+        default = 1;
+        description = ''
+          Chromium's device scale factor. cage has no output scaling, so a
+          HiDPI panel needs this: 2 on a 4K laptop panel lays the display
+          out as 1920x1080.
+        '';
+      };
+    };
+
     programs = {
       startupApps = lib.mkOption {
         type = lib.types.listOf lib.types.str;

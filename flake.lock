@@ -910,6 +910,23 @@
         "type": "github"
       }
     },
+    "homefree-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795939207,
+        "narHash": "sha256-CAGcKleVFQEQSVFlXte9+Y5qU8SxVROaJHGZiqwLjbY=",
+        "ref": "refs/heads/main",
+        "rev": "e07d42f960a20b7bbb4fe9310d158e92befccdcd",
+        "shallow": true,
+        "type": "git",
+        "url": "https://git.homefree.host/homefree/homefree"
+      },
+      "original": {
+        "shallow": true,
+        "type": "git",
+        "url": "https://git.homefree.host/homefree/homefree"
+      }
+    },
     "hyprcursor": {
       "inputs": {
         "hyprlang": [
@@ -2017,6 +2034,7 @@
         "genai-server": "genai-server",
         "genai-server-private": "genai-server-private",
         "home-manager": "home-manager",
+        "homefree-src": "homefree-src",
         "hyprland": "hyprland",
         "import-tree": "import-tree",
         "lan-mouse": "lan-mouse",

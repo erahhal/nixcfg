@@ -38,6 +38,7 @@ in
       switchyard
       spacenavd
       connection-sharing
+      kiosk
     ])
     ++ [
       inputs.secrets.nixosModules.upaya

@@ -6,6 +6,10 @@
 
 let
   dell-dock-udev-rules = pkgs.callPackage ../../../pkgs/dell-dock-udev-rules {};
+  ## hostParams.kiosk: the desktop login screen (DMS) and Mullvad go off in
+  ## modules/kiosk; these are upaya's own background services, which a wall
+  ## screen has no use for.
+  kiosk = config.hostParams.kiosk.enable;
 in
 {
   # This value determines the NixOS release from which the default
@@ -64,9 +68,9 @@ in
       switchyard.enable = true;
     };
     services = {
-      waydroid.enable = true;
+      waydroid.enable = !kiosk;
       nfs-mounts.enable = config.hostParams.services.nfs-mounts.enable;
-      virtual-machines.enable = true;
+      virtual-machines.enable = !kiosk;
       printers-scanners.enable = true;
     };
   };
@@ -270,7 +274,7 @@ in
   */
 
   # Enable containers
-  virtualisation = (
+  virtualisation = lib.mkIf (!kiosk) (
   let
     baseConfig =  {
       oci-containers.backend = config.hostParams.containers.backend;
