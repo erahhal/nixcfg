@@ -231,17 +231,6 @@ bool vulkan_remake_and_acquire( void );'
         passthru = old.passthru // { vscodeVersion = "1.141.2"; };
       });
 
-      # TEMPORARY: netwatch 0.39.0's parser_layer_leaves_fast_open_and_autobind_open
-      # asserts that a TCP Fast Open sendto still slips past its own Landlock
-      # sandbox. The build kernel's Landlock refuses it (EACCES), i.e. the
-      # sandbox is tighter than the test assumes. Hydra fails the same drv.
-      # Drop once nixpkgs or upstream skips/updates the test.
-      netwatch = prev.netwatch.overrideAttrs (old: {
-        checkFlags = (old.checkFlags or [ ]) ++ [
-          "--skip=sandbox::linux::tests::parser_layer_leaves_fast_open_and_autobind_open"
-        ];
-      });
-
       ranger = prev.ranger.overrideAttrs (old: {
         imagePreviewSupport = true;
       });

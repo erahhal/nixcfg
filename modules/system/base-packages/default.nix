@@ -1,5 +1,5 @@
 # Base system packages installed on every host
-{ config, pkgs, inputs, system, ... }:
+{ broken, config, pkgs, inputs, system, ... }:
 let userParams = config.hostParams.user; in
 {
   programs.nix-ld.enable = true;
@@ -90,7 +90,7 @@ let userParams = config.hostParams.user; in
     msr-tools
     fastfetch
     nethogs
-    netwatch         # `sudo netwatch` for capture/eBPF; no setcap wrapper: NixOS makes caps ambient and netwatch execs PATH-resolved helpers
+    (broken netwatch) # `sudo netwatch` for capture/eBPF; no setcap wrapper: NixOS makes caps ambient and netwatch execs PATH-resolved helpers
     networkmanager
     nh
     nix
