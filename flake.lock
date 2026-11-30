@@ -2036,6 +2036,7 @@
         "nixvim-config": "nixvim-config",
         "plasma-manager": "plasma-manager",
         "projection-mapping": "projection-mapping",
+        "rust-overlay": "rust-overlay_3",
         "secrets": "secrets",
         "steam-loader": "steam-loader",
         "stylix": "stylix",
@@ -2097,6 +2098,26 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "rev": "6dc3e45fe4aee36efeed24d64fc68b1f989d5465",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_3": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796037704,
+        "narHash": "sha256-RPXxaeH+QYru3gHcECgrhECLiFpFBjnzrg+/bXbpNQQ=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "b444040d9bdb292abbd223922d24d57f7ee8b7cd",
         "type": "github"
       },
       "original": {

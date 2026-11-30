@@ -121,6 +121,12 @@
 
     gpu = {
       nvidia.enable = true;
+      ## "nvdriver" (QuixiAI's Rust kernel driver) or "official". Apply a
+      ## change with `nix run .#genai-server-local-boot` and a reboot; a
+      ## switch across it is refused (see the option in lib/host-params.nix).
+      ## The desktop is safe either way, because DP-2 scans out on the AMD
+      ## iGPU; nvdriver gives the 5090 no display stack at all.
+      nvidia.driver = "nvdriver";
       amd.enable = true;
     };
   };

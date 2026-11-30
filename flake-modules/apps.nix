@@ -59,6 +59,9 @@
       nixos-rebuild switch --sudo --flake .#${hostname} ${extraArgs} ${cacheArgs} -L
       ${postSwitch}
     '';
+
+    # See genai-server-local below.
+    genaiLocalArgs = "--show-trace --override-input debug-mode github:boolean-option/true --override-input genai-server ~/Code/genai-server --override-input genai-server-private ~/Code/genai-server-private --override-input genai-server-private/genai-server-nsfw ~/Code/genai-server-nsfw";
   in {
     apps = {
       switch = mkApp "nixcfg-switch" {
@@ -112,8 +115,19 @@
       # about them.
       genai-server-local = mkApp "genai-server-local" {
         text = buildAndSwitch {
-          extraArgs = "--show-trace --override-input debug-mode github:boolean-option/true --override-input genai-server ~/Code/genai-server --override-input genai-server-private ~/Code/genai-server-private --override-input genai-server-private/genai-server-nsfw ~/Code/genai-server-nsfw";
+          extraArgs = genaiLocalArgs;
         };
+      };
+
+      # The same, made the default for the next boot instead of switched to
+      # now: for what a running system cannot take, such as moving the GPU
+      # between NVIDIA's driver and nvdriver (hostParams.gpu.nvidia.driver),
+      # which a switch refuses.
+      genai-server-local-boot = mkApp "genai-server-local-boot" {
+        text = ''
+          ${targetCaches genaiLocalArgs}
+          nixos-rebuild boot --sudo --flake .#${hostname} ${genaiLocalArgs} ${cacheArgs} -L
+        '';
       };
 
       nflx-local = mkApp "nixcfg-nflx-local" {

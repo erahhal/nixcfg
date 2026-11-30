@@ -122,6 +122,11 @@ in
 {
   key = "nixcfg/hardware/gfx-nvidia";
 
+  # hostParams.gpu.nvidia.driver = "nvdriver": QuixiAI's Rust kernel driver
+  # in place of NVIDIA's. Everything only that mode needs lives there; the
+  # settings below that differ between the two branch on `nvdriver`.
+  imports = [ ./nvdriver.nix ];
+
   options.nixcfg.hardware.gfx-nvidia = {
     enable = lib.mkEnableOption "NVIDIA GPU support";
 
@@ -161,7 +166,12 @@ in
     # The nixpkgs#576397 builder.sh backport (split patchelf --set-rpath /
     # --interpreter, nixpkgs#576412) was dropped once the 2026-11-02 bump
     # brought the upstream fix.
-    package = config.boot.kernelPackages.nvidiaPackages.${cfg.driver};
+    #
+    # Under nvdriver, the release nvidia_rs answers to, whatever `driver`
+    # says (see ./nvdriver.nix).
+    nvdriver = config.hostParams.gpu.nvidia.driver == "nvdriver";
+    package = if nvdriver then cfg.nvdriver.package
+      else config.boot.kernelPackages.nvidiaPackages.${cfg.driver};
     # nixpkgs' nvidia-{suspend,hibernate,resume} services are in use, rather
     # than the in-kernel PM notifier.
     classicSleepServices = config.hardware.nvidia.powerManagement.enable
@@ -185,7 +195,9 @@ in
     # before the display manager so the external monitor is present at login.
     # On a normal boot the card already exists, so it detects it and exits
     # immediately -- a no-op on healthy hosts/boots.
-    systemd.services.nvidia-drm-kms-recover = {
+    #
+    # Not under nvdriver, which loads no nvidia_drm to recover.
+    systemd.services.nvidia-drm-kms-recover = lib.mkIf (!nvdriver) {
       description = "Recover nvidia_drm KMS device if it failed to init at boot (GSP/WPR2)";
       wantedBy = [ "graphical.target" ];
       after = [ "systemd-modules-load.service" ];
@@ -319,7 +331,11 @@ in
 
     ## Make sure this is loadedbefore the rest to avoid issues with chromium, according to Hyprland wiki
     boot.initrd.kernelModules = lib.mkIf (disableIntelModules == false) [ "i915" ];
-    boot.kernelModules = [ "nvidia" "nvidia_modeset" "nvidia_uvm" "nvidia_drm" ];
+    ## Under nvdriver: nvidia_rs, which never autoloads (it has no PCI ID
+    ## table), and the two placeholders pkgs/nvdriver builds under the stock
+    ## names. No modeset or DRM: that mode is compute only.
+    boot.kernelModules = if nvdriver then [ "nvidia_rs" "nvidia" "nvidia_uvm" ]
+      else [ "nvidia" "nvidia_modeset" "nvidia_uvm" "nvidia_drm" ];
     ## Must blacklist intel modules if using nvidias as only GPU, otherwise external monitors are not available in Hyprland
     boot.blacklistedKernelModules = [ "nouveau" "bbswitch" ] ++ (if disableIntelModules then [ "i915" "xe" ] else []);
     # boot.blacklistedKernelModules = [ "nouveau" ];
@@ -350,6 +366,10 @@ in
     ];
 
     # # vga=0, rdblacklist=nouveau, and nouveau.modeset=0 fix issue with external screens not turning on
+    #
+    # The nvidia.* and nvidia-drm.* parameters are the official driver's;
+    # under nvdriver `nvidia` is a placeholder that takes none, and there is
+    # no nvidia-drm.
     boot.kernelParams = [
       "vga=0"
       "rdblacklist=nouveau"
@@ -362,7 +382,7 @@ in
 
       ## Supposedly solves issues with corrupted desktop / videos after waking
       ## See: https://wiki.hyprland.org/Nvidia/
-      "nvidia.NVreg_PreserveVideoMemoryAllocations=1"
+      (lib.mkIf (!nvdriver) "nvidia.NVreg_PreserveVideoMemoryAllocations=1")
 
       ## Enable the NVIDIA driver's S0ix (Modern Standby) coordination path.
       ## Required on laptops whose firmware only exposes s2idle (no S3 /
@@ -378,7 +398,7 @@ in
       ## No-op on platforms that do not advertise S0ix platform support.
       ## See:
       ##   https://download.nvidia.com/XFree86/Linux-x86_64/latest/README/powermanagement.html
-      "nvidia.NVreg_EnableS0ixPowerManagement=1"
+      (lib.mkIf (!nvdriver) "nvidia.NVreg_EnableS0ixPowerManagement=1")
 
       ## Default since driver 515+; redundant
       # "nvidia.NVreg_UsePageAttributeTable=1"
@@ -391,10 +411,10 @@ in
         "nvidia.NVreg_TemporaryFilePath=/var/tmp" # store on disk, not /tmp which is on RAM
       )
 
-      "nvidia-drm.modeset=1"
+      (lib.mkIf (!nvdriver) "nvidia-drm.modeset=1")
 
       ## Shouldn't be needed as it's set automatically with modeset=1 in latest drivers
-      "nvidia-drm.fbdev=1"
+      (lib.mkIf (!nvdriver) "nvidia-drm.fbdev=1")
     ] ++ (if disableIntelModules then [
       ## Adding to boot.blacklistedKernelModules is not enough
       "module_blacklist=nouveau,i915,xe"
@@ -420,13 +440,16 @@ in
       # nvidiaPersistenced = true;
 
       # Modesetting is required.
-      modesetting.enable = true;
+      # (Not under nvdriver, which has no nvidia-drm to set it on.)
+      modesetting.enable = !nvdriver;
 
       # Nvidia power management. Experimental, and can cause sleep/suspend to fail.
       # powerManagement.enable = false;
 
       ## Hyprland config now recommends this
-      powerManagement.enable = true;
+      ## Not under nvdriver: nixpkgs' sleep services write to
+      ## /proc/driver/nvidia/suspend, which nvidia_rs does not have.
+      powerManagement.enable = !nvdriver;
 
       # Fine-grained power management. Turns off GPU when not in use.
       # Experimental and only works on modern Nvidia GPUs (Turing or newer).
@@ -444,11 +467,17 @@ in
       # Use nvidia-open kernel modules for better kernel integration
       # May help with USB4 DP tunnel resume issues
       # mkDefault so nixos-hardware can override for older GPUs (e.g., Pascal)
-      open = lib.mkDefault true;
+      #
+      # Forced under nvdriver, whatever the GPU: the open module's slot is
+      # where nvidia_rs is plugged in (./nvdriver.nix), and with open = false
+      # nixpkgs would load NVIDIA's closed module instead.
+      open = if nvdriver then lib.mkForce true else lib.mkDefault true;
 
       # Enable the Nvidia settings menu,
       # accessible via `nvidia-settings`.
-      nvidiaSettings = true;
+      # (Not under nvdriver: it configures X screens on the NVIDIA card, and
+      # that mode has none, so its userspace is built without it.)
+      nvidiaSettings = !nvdriver;
 
       # !!! PRIME Sync and Offload Mode cannot be enabled at the same time.
       prime = lib.mkIf usingIntel {
@@ -498,7 +527,13 @@ in
       ## video frame) cross PCIe back to Intel for scanout. VA-API falls
       ## through to gfx-intel's LIBVA_DRIVER_NAME=iHD; `nvidia-offload` sets
       ## the NVIDIA variables per program.
-      home.sessionVariables = removeAttrs ({
+      ##
+      ## nvdriver: the NVIDIA card has no DRM device at all, so nothing may
+      ## be steered to it. GL and GLX go to Mesa outright, because libglvnd
+      ## tries 10_nvidia.json first, and NVIDIA's GL on nvidia_rs is untested
+      ## anywhere. VA-API is left to autodetect; Hyprland's card list goes too,
+      ## since the card numbers move once the NVIDIA DRM node is gone.
+      home.sessionVariables = (removeAttrs ({
         ## Causes Niri to fail to load on external monitor
         # __EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json:/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
         LIBVA_DRIVER_NAME = "nvidia";
@@ -547,7 +582,12 @@ in
         # AQ_DRM_DEVICES = "/dev/dri/card0";
         # AQ_DRM_DEVICES = "/dev/dri/card0:/dev/dri/card1";
         # AQ_DRM_DEVICES = "/dev/dri/card1:/dev/dri/card0";
-      })) (lib.optionals offloadMode [ "LIBVA_DRIVER_NAME" "__GLX_VENDOR_LIBRARY_NAME" ]);
+      })) (lib.optionals (offloadMode || nvdriver) [ "LIBVA_DRIVER_NAME" "__GLX_VENDOR_LIBRARY_NAME" ]
+        ++ lib.optionals nvdriver [ "AQ_DRM_DEVICES" "__NV_PRIME_RENDER_OFFLOAD" "__VK_LAYER_NV_optimus" ]))
+      // lib.optionalAttrs nvdriver {
+        __EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
+        __GLX_VENDOR_LIBRARY_NAME = "mesa";
+      };
     };
   });
 }

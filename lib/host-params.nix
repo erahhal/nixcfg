@@ -699,6 +699,35 @@
           default = false;
           description = "Enable NVidia GPU support";
         };
+
+        driver = lib.mkOption {
+          type = lib.types.enum [ "official" "nvdriver" ];
+          default = "official";
+          description = ''
+            Which kernel driver runs the NVIDIA GPU (nixcfg.hardware
+            .gfx-nvidia reads it).
+
+            "official": NVIDIA's own kernel modules, with the userspace of
+            the same release (gfx-nvidia's `driver` picks the branch).
+
+            "nvdriver": QuixiAI's clean-room Rust driver, nvidia_rs.ko
+            (https://github.com/QuixiAI/nvdriver, pkgs/nvdriver), in place of
+            nvidia.ko and nvidia-uvm.ko. NVIDIA's userspace runs on it
+            unmodified, but only the one release it was reverse-engineered
+            from, so this also moves libcuda, NVML and nvidia-smi to
+            580.178.04, whatever gfx-nvidia's `driver` says. Compute only: no
+            display, GL or VA-API on the NVIDIA card. The costs are written
+            down in modules/hardware/gfx-nvidia.
+
+            APPLY A CHANGE WITH `nixos-rebuild boot` AND A REBOOT, in either
+            direction (`nix run .#genai-server-local-boot` on a host that
+            builds with genai-server-local). A switch would replace the
+            userspace at once while the kernel module already loaded stays
+            the old one, and libcuda refuses a module of another release, so
+            every CUDA program on the box would stop working until the
+            reboot. gfx-nvidia therefore refuses such a switch.
+          '';
+        };
       };
     };
 

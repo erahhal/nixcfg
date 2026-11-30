@@ -123,6 +123,14 @@
     lan-mouse.url = "github:feschber/lan-mouse";
     lan-mouse.inputs.nixpkgs.follows = "nixpkgs";
 
+    # Rust toolchains by exact version, for pkgs/nvdriver: it builds with a
+    # dated nightly (nightly-2026-11-29, see modules/hardware/gfx-nvidia/
+    # nvdriver.nix) and needs the bare-metal x86_64-unknown-none core
+    # library, which nixpkgs' rustc does not ship. lan-mouse and lanzaboote
+    # carry rust-overlay too, but locked before that nightly existed.
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
+
     # Hyprland WM
     hyprland.url = "git+https://github.com/hyprwm/Hyprland?submodules=1";
 
