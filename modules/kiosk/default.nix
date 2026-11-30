@@ -21,9 +21,10 @@ in
       homefree-display-kiosk = {
         enable = true;
         inherit (cfg) url;
-        ## cage has no output scaling, so a HiDPI panel is scaled in Chromium.
-        extraFlags = lib.optional (cfg.scale != 1)
-          "--force-device-scale-factor=${toString cfg.scale}";
+        ## Set on cage's outputs, never as Chromium's
+        ## --force-device-scale-factor: under cage that draws the page into
+        ## the top-left quarter of the screen (it did on upaya, 2026-11-29).
+        scale = if cfg.scale == 1 then null else cfg.scale;
       };
     }
     ## DMS puts its login screen (greetd) on tty1, where cage runs the

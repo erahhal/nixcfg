@@ -606,9 +606,9 @@
         type = lib.types.either lib.types.ints.positive lib.types.float;
         default = 1;
         description = ''
-          Chromium's device scale factor. cage has no output scaling, so a
-          HiDPI panel needs this: 2 on a 4K laptop panel lays the display
-          out as 1920x1080.
+          The screen's scale, which HomeFree's kiosk sets on cage's outputs
+          before Chromium starts: 2 lays a 4K laptop panel out as 1920x1080,
+          at full sharpness.
         '';
       };
     };
