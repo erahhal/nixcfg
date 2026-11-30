@@ -52,6 +52,7 @@ in
       xteink-unlocker
       spacenavd
       connection-sharing
+      peertube-import
     ])
     ++ [
       inputs.nixcfg-niri.nixosModules.default

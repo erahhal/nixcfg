@@ -65,6 +65,17 @@
       ];
     };
 
+    # HomeFree's peertube-import command: upload videos to the box's
+    # PeerTube into a playlist (main instance by default, --instance for
+    # another).
+    peertube-import = {
+      imports = [ "${inputs.homefree-src}/modules/peertube-import.nix" ];
+      homefree-peertube-import = {
+        enable = true;
+        domain = "homefree.host";
+      };
+    };
+
     # Services
     waydroid = import ../modules/services/waydroid;
     mediaserver-sender = import ../modules/services/mediaserver-sender;
