@@ -30,8 +30,8 @@
         alpha = 1.0;
       };
 
-      # Agent notifications. Claude Code sends OSC 99 (preferredNotifChannel
-      # = "kitty", modules/programs/ai-coding), passed out of tmux by
+      # Agent notifications. Claude Code's notification hook sends OSC 99
+      # (claude-notify, modules/programs/ai-coding), passed out of tmux by
       # allow-passthrough. foot drops a notification while its window has
       # focus by default, but the agent that finished is usually in another
       # tmux window of the focused foot, so show them regardless.

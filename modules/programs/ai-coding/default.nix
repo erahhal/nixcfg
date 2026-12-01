@@ -837,16 +837,37 @@ ${claudeCompactCase}
   #     (alternate-screen off), so its frames were painted over the normal
   #     screen and left behind. tmux 3.7+ passes synchronized output
   #     through, which is what used to make the classic renderer flicker.
-  #   preferredNotifChannel = "kitty": desktop notifications as OSC 99.
-  #     "auto" only recognises Ghostty, iTerm2 and kitty, so under foot it
-  #     sent nothing; foot implements OSC 99 (foot-ctlseqs(7)). Inside tmux
-  #     Claude Code wraps it in tmux's DCS passthrough, so tmux needs
-  #     allow-passthrough, and foot needs
+  #   hooks.Notification = claude-notify, preferredNotifChannel =
+  #     "notifications_disabled": desktop notifications come from the hook
+  #     (claude-notify.sh), titled with the session's name and what it is
+  #     waiting for ("Finished", "Needs permission", "Question"). Claude
+  #     Code's own just say "Claude Code", and its idle one, "Claude is
+  #     waiting for your input", reads like a question. Claude Code runs the
+  #     hook before its channel whatever the channel is, so turning the
+  #     channel off only drops the duplicate. None of the built-in channels
+  #     fit foot anyway: "auto" only recognises Ghostty, iTerm2 and kitty,
+  #     so under foot it sent nothing, and "kitty" sends OSC 99 in three
+  #     chunks (title d=0, body with d left at its default of 1, then an
+  #     empty a=focus chunk). The body already ends the notification, so
+  #     foot shows the empty chunk as a second, blank one (osc.c
+  #     kitty_notification, foot 1.28). The hook sends OSC 99 as two chunks
+  #     on the session's terminal, through tmux's DCS passthrough, so tmux
+  #     needs allow-passthrough, and foot needs
   #     desktop-notifications.inhibit-when-focused=no to show one from an
-  #     agent in a background tmux window (modules/desktop/foot).
+  #     agent in a background tmux window (modules/desktop/foot); the hook
+  #     itself skips a pane that is on screen in a focused client.
   claudeTerminalSettings = {
     tui = "default";
-    preferredNotifChannel = "kitty";
+    preferredNotifChannel = "notifications_disabled";
+    hooks.Notification = [
+      { hooks = [ { type = "command"; command = lib.getExe claudeNotify; } ]; }
+    ];
+  };
+
+  claudeNotify = pkgs.writeShellApplication {
+    name = "claude-notify";
+    runtimeInputs = with pkgs; [ coreutils gawk gnused jq tmux ];
+    text = builtins.readFile ./claude-notify.sh;
   };
 
   mergeClaudeSettings = pkgs.writeShellScript "claude-settings-merge" ''
