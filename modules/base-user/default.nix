@@ -317,6 +317,29 @@ in
           random_quote_cow "${./cowsay/buddha.txt}" "$1"
         '')
 
+        # Load oh-my-zsh (order 800) one shell at a time. When several shells
+        # start together, e.g. tmux-continuum restoring panes after a reboot,
+        # each finds the completion dump stale, rebuilds it and appends its
+        # "#omz fpath:" line with `tee -a`. That line is over 8 KiB, so tee
+        # writes it in two pieces and another shell's append can land in
+        # between, leaving a bare path fragment that every later shell runs:
+        #   .zcompdump-<host>-<ver>:2794: no such file or directory: lib/flatpak/...
+        # Waits up to 10 s, then loads anyway.
+        (lib.mkOrder 799 ''
+          zmodload zsh/system
+          _omz_load_lock="''${XDG_RUNTIME_DIR:-''${ZDOTDIR:-$HOME}}/zsh-omz-load.lock"
+          : >>| "$_omz_load_lock"
+          zsystem flock -t 10 -i 0.05 -f _omz_load_lock_fd "$_omz_load_lock" 2>/dev/null \
+            || unset _omz_load_lock_fd
+          unset _omz_load_lock
+        '')
+        (lib.mkOrder 801 ''
+          if (( ''${+_omz_load_lock_fd} )); then
+            zsystem flock -u $_omz_load_lock_fd
+            unset _omz_load_lock_fd
+          fi
+        '')
+
         ''
           # Use ctrl-p in addition to the default up-arrow for activating atuin
           bindkey '^p' _atuin_search_widget

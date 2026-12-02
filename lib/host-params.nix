@@ -1053,9 +1053,16 @@
           in ~/.claude/.credentials.json, never with CLAUDE_CODE_OAUTH_TOKEN.
           And while that token is exported Claude Code never uses the stored
           login, so it never refreshes it: on antikythera it had lapsed
-          within days of the last /login (seen 2026-11-29). So the token is
-          not exported here, and the host needs one `/login` after this is
-          turned on.
+          within days of the last /login (seen 2026-11-29). So `claude`
+          clears the token here every time it starts (the claude-auth
+          wrapper in modules/programs/ai-coding), even one it inherited from
+          a desktop session older than the switch, and the host needs one
+          `/login` after this is turned on.
+
+          Either direction takes effect at the next `claude` started after
+          the rebuild; no logging out of the desktop. Except on a Netflix
+          host (user.nflxHost), where nflx-nixcfg owns `claude` and the
+          token is still exported at session login.
 
           claude-local and claude-openrouter can't use Remote Control (they
           point at a non-Anthropic endpoint) and are unaffected.

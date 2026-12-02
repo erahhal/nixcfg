@@ -38,16 +38,20 @@
 #                             via a modelProviders catalog in ~/.qwen36-35b-a3b
 #
 # The default `claude` (subscription) comes from base-user's claude-code on
-# every host. The default `opencode` package is installed here only on
+# every host, behind the claude-auth wrapper here everywhere but a Netflix
+# host (nflx-nixcfg defines its own `claude` there). The default `opencode` package is installed here only on
 # non-Netflix hosts; on Netflix nflx-nixcfg provides it (and its `*-vanilla`
 # personal-login variants). NOTHING HERE CONFIGURES THAT COMMAND any more —
 # it is whatever the host it is on says it is, and the local fleet is
 # `opencode-local` on every host including the ones where the plain name is
 # already spoken for.
 #
-# CLAUDE_CODE_OAUTH_TOKEN is exported into the main user's session from the
-# shared agenix secret `claude-code-oauth-token` (see claudeOauthTokenFile);
-# the claude-openrouter / claude-local wrappers unset it.
+# CLAUDE_CODE_OAUTH_TOKEN comes from the shared agenix secret
+# `claude-code-oauth-token` (see claudeOauthTokenFile). The claude-auth
+# wrapper sets or clears it each time `claude` starts, per
+# hostParams.aiCoding.claudeRemoteControl; only a Netflix host still exports
+# it into the whole session. The claude-openrouter / claude-local wrappers
+# unset it.
 { config, pkgs, lib, inputs, ... }:
 
 let
@@ -165,13 +169,42 @@ let
     '';
 
   # Claude subscription token (`claude setup-token`) from the shared agenix
-  # secret `claude-code-oauth-token`, if it's declared. Exported as
-  # CLAUDE_CODE_OAUTH_TOKEN into the main user's session at login (see
-  # home.sessionVariablesExtra below), so it never lands in the nix store.
+  # secret `claude-code-oauth-token`, if it's declared. Read at run time by
+  # claude-auth below (or, on a Netflix host, at session login, see
+  # home.sessionVariablesExtra), so it never lands in the nix store.
   claudeOauthTokenFile =
     if config.age.secrets ? "claude-code-oauth-token"
     then config.age.secrets."claude-code-oauth-token".path
     else null;
+
+  # The plain `claude`, ahead of base-user's claude-code on PATH (hiPrio in
+  # home.packages). It picks the login method each time Claude starts, from
+  # hostParams.aiCoding.claudeRemoteControl, instead of trusting what the
+  # desktop session exported when you logged in:
+  #   - Remote Control host: drop CLAUDE_CODE_OAUTH_TOKEN so the host's own
+  #     /login is used. An inherited token makes Remote Control fail with
+  #     "Claude.ai login was rejected", and /login only rescues the session
+  #     it's typed in. Seen 2026-12-01: tmux restarted under a niri started
+  #     before antikythera's switch, so every new session had the token back.
+  #   - token host: read the token from the secret now. It's no longer in
+  #     the whole session's environment, only Claude's, and switching the
+  #     option takes effect at the next launch after a rebuild, without
+  #     logging out of the desktop.
+  # Not on a Netflix host: nflx-nixcfg ships its own `claude` there.
+  # `exec -a claude` keeps argv[0] the plain `claude` it always was, so
+  # tmux-claude-fork, which re-runs argv[0] off PATH, comes back through here.
+  claudeAuthWrapped = !userParams.nflxHost
+    && (claudeRemoteControl || claudeOauthTokenFile != null);
+  claude-auth = pkgs.writeShellScriptBin "claude" (
+    (if claudeRemoteControl then ''
+      unset CLAUDE_CODE_OAUTH_TOKEN
+    '' else lib.optionalString (claudeOauthTokenFile != null) ''
+      if [ -r "${claudeOauthTokenFile}" ]; then
+        export CLAUDE_CODE_OAUTH_TOKEN="$(${pkgs.coreutils}/bin/cat "${claudeOauthTokenFile}")"
+      fi
+    '') + ''
+      exec -a claude ${pkgs.claude-code}/bin/claude "$@"
+    '');
 
   # Claude Code against OpenRouter's Anthropic-compatible endpoint. Its own
   # config dir keeps the OpenRouter API-key session from clobbering the
@@ -1595,16 +1628,19 @@ in
     # hermes on a machine where `hermes` is the corp gateway. That is the
     # property that makes shipping them everywhere safe, and it is worth
     # keeping when any of these wrappers is touched.
-    ++ lib.optionals (!userParams.nflxHost) [ pkgs.opencode hermes ];
+    ++ lib.optionals (!userParams.nflxHost) [ pkgs.opencode hermes ]
+    # Must beat base-user's claude-code, which has the same bin/claude.
+    ++ lib.optional claudeAuthWrapped (lib.hiPrio claude-auth);
 
-    # CLAUDE_CODE_OAUTH_TOKEN for every Claude Code session, read from the
-    # decrypted secret when the session starts. It ranks below
-    # ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY and apiKeyHelper, so the corp
-    # `claude` (apiKeyHelper) keeps its gateway auth; it outranks /login, so
-    # plain `claude` and `claude-vanilla` use it.
+    # Only on a Netflix host, where nflx-nixcfg's `claude` and `*-vanilla`
+    # variants expect CLAUDE_CODE_OAUTH_TOKEN in the session; everywhere else
+    # claude-auth sets it per launch. Read from the decrypted secret when the
+    # desktop session starts. It ranks below ANTHROPIC_AUTH_TOKEN,
+    # ANTHROPIC_API_KEY and apiKeyHelper, so the corp `claude` (apiKeyHelper)
+    # keeps its gateway auth; it outranks /login, so `claude-vanilla` uses it.
     # Not on a claudeRemoteControl host, which uses its own /login instead
     # (see that option for why the two can't coexist).
-    home.sessionVariablesExtra = lib.mkIf (claudeOauthTokenFile != null && !claudeRemoteControl) ''
+    home.sessionVariablesExtra = lib.mkIf (userParams.nflxHost && claudeOauthTokenFile != null && !claudeRemoteControl) ''
       if [ -r "${claudeOauthTokenFile}" ]; then
         export CLAUDE_CODE_OAUTH_TOKEN="$(${pkgs.coreutils}/bin/cat "${claudeOauthTokenFile}")"
       fi
