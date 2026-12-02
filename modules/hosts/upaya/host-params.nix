@@ -43,6 +43,8 @@
       enable = true;
       ## The 3840x2160 panel, laid out as 1920x1080 (the desktop's scale 2).
       scale = 2;
+      ## Trying it against motion: the kiosk's journal logs what each sees.
+      personDetection = true;
     };
 
     gpu = {

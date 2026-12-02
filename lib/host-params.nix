@@ -611,6 +611,16 @@
           at full sharpness.
         '';
       };
+
+      personDetection = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          The display's camera presence counts people (a person detector)
+          instead of motion. Adds about 550 MiB. HomeFree's
+          homefree-display-kiosk.person-detection.
+        '';
+      };
     };
 
     programs = {

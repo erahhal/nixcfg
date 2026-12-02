@@ -25,6 +25,7 @@ in
         ## --force-device-scale-factor: under cage that draws the page into
         ## the top-left quarter of the screen (it did on upaya, 2026-11-29).
         scale = if cfg.scale == 1 then null else cfg.scale;
+        person-detection = cfg.personDetection;
       };
     }
     ## DMS puts its login screen (greetd) on tty1, where cage runs the
