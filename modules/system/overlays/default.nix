@@ -79,6 +79,29 @@
     inputs.claude-code.overlays.default
 
     (final: prev: {
+      # xwayland-satellite 0.8.3 rounds X11 popup sizes DOWN to whole logical
+      # pixels at fractional scales, then sizes the X window back from that,
+      # so every menu ends up 1-2 px shorter than GTK asked for. GtkMenu then
+      # decides its items don't fit and turns on scroll arrows, which take
+      # most of a short menu: Bambu Studio's 2-item File > Import submenu at
+      # scale 1.8 came out as two arrows around an unreadable sliver. Every X11
+      # GTK app is affected, at GDK_SCALE=1 too. Upstream fixed it the day after
+      # 0.8.3 (Supreeeme/xwayland-satellite#448, the first commit after the
+      # tag). The version gate drops the patch once a newer release ships it.
+      xwayland-satellite =
+        if prev.xwayland-satellite.version == "0.8.3" then
+          prev.xwayland-satellite.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [
+              (final.fetchpatch {
+                name = "xwayland-satellite-round-up-popup-size.patch";
+                url = "https://github.com/Supreeeme/xwayland-satellite/commit/63cdf17f17b4ee231ef862690048549f218e8e0e.patch";
+                hash = "sha256-S8CGCP7HIqyJd+eiiUxfV9fEOZummbd4AkwpnobR8wg=";
+              })
+            ];
+          })
+        else
+          prev.xwayland-satellite;
+
       # Fix gamescope 3.16.22 swapchain handling for Wayland compositors:
       # 1) vulkan_remake_swapchain() re-queries surface capabilities (stale
       #    caps from init cause vkCreateSwapchainKHR to fail on Wayland)
