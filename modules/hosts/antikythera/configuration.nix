@@ -718,6 +718,10 @@
   services.power-profiles-daemon.enable = false;
   services.tlp = {
     enable = true;
+    # tlp-pd (DMS's power-profile switcher) is enabled by nixcfg-niri's
+    # dms-shell module. Keep AMDGPU_ABM_LEVEL, MEM_SLEEP, PCIE_ASPM and
+    # WIFI_PWR identical across _AC/_BAT/_SAV: a profile switch then can't
+    # touch the hibernate/s2idle fixes.
     settings = {
       # ------------------------------------------------------------------------------
       # tlp - Parameters for power saving
