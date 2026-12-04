@@ -746,25 +746,13 @@ ${claudeCompactCase}
     mv "$tmp" "$f"
   '';
 
-  # THE GATEWAY'S FAMILY ENDPOINTS, not /mcp. ZCode, like opencode, can
-  # only be told what to leave out, and the whole-gateway list it would
-  # leave out from has already gone stale: measured against the stub,
-  # /mcp handed ZCode 44 tools of which ten (fetch_url, start_workflow,
-  # run_template, job_status and six more) are in neither half of
-  # genaiCodingTools, because the gateway grew them after the list was
-  # written. Asking for the two families a coding session uses instead
-  # means a tool added to media or memory never arrives here, which is the
-  # property hermes gets from its allowlist. genaiCodingTools.drop is still
-  # applied, to each server, for the knowledge writes.
-  zcodeMcpFamilies = { genai-web = "/web"; genai-knowledge = "/knowledge"; };
-
   zcodeCliManaged = {
     mcp.servers = lib.mapAttrs (_: path: {
       type = "http";
       url = "${genaiMcpUrl}${path}";
       # The gateway's own ceiling; see hermesConfig.
       timeoutMs = 900000;
-    }) zcodeMcpFamilies;
+    }) genaiCodingMcpFamilies;
     # AUTOMATIC MEMORY OFF, for the reason opencode's title agent and
     # qwen-code's follow-up suggestions are: after each turn the TUI starts
     # a background memory-extraction agent (up to five model turns) on the
@@ -805,8 +793,7 @@ ${claudeCompactCase}
     "TaskOutput"
   ];
   zcodeDisallowed = zcodeBuiltinsOffForLocal
-    ++ lib.concatMap (s: map (t: "mcp__${s}__${t}") genaiCodingTools.drop)
-      (lib.attrNames zcodeMcpFamilies);
+    ++ genaiCodingDropNames (s: t: "mcp__${s}__${t}");
 
   zcode-local = pkgs.writeShellScriptBin "zcode-local" ''
     #!${pkgs.bash}/bin/bash
@@ -917,8 +904,9 @@ ${claudeCompactCase}
   '';
 
   # THE GENAI TOOLS A CODING SESSION WILL NEVER CALL, and what carrying
-  # them costs. One list, rendered into both harnesses that can express it
-  # (Claude Code's deny rules and opencode's `tools` map), because the
+  # them costs. One list, rendered into every harness that can express it
+  # (Claude Code's deny rules, opencode's `tools` map, ZCode's
+  # --disallowed-tools), because the
   # judgement is about the tools and not about the client.
   #
   # MEASURED 2026-08-18 against a stub endpoint — the method the workflow_
@@ -991,6 +979,32 @@ ${claudeCompactCase}
     ];
   };
 
+  # THE GATEWAY'S FAMILY ENDPOINTS, not /mcp, for every harness that can
+  # only be told what to leave out — claude-local, opencode-local and
+  # zcode-local. hermes takes the allowlist above and is the one exception.
+  #
+  # A list of what to leave out goes stale the day the gateway grows a
+  # tool, and it did: on 2026-12-03 claude-local, still on /mcp, was handed
+  # 15 gateway tools of which 11 (start_workflow, run_template,
+  # combine_images, job_status, fetch_url and six more) were in neither
+  # half of genaiCodingTools — measured by capturing the request against a
+  # stub endpoint. Asking for the two families a coding session uses means
+  # a tool added to media, memory or code never arrives here at all, which
+  # is the property hermes gets from its allowlist. `drop` still applies,
+  # to each server, for the knowledge writes; its media, memory and sandbox
+  # names now match nothing and cost nothing.
+  #
+  # The attribute names ARE the server names, so they are also the prefix
+  # of every tool name a harness derives (`mcp__genai-web__web_search` in
+  # Claude Code and ZCode, `genai-web_web_search` in opencode).
+  genaiCodingMcpFamilies = { genai-web = "/web"; genai-knowledge = "/knowledge"; };
+
+  # genaiCodingTools.drop for every family server, spelled by `name` (server
+  # -> tool -> the harness's own tool name).
+  genaiCodingDropNames = name:
+    lib.concatMap (s: map (t: name s t) genaiCodingTools.drop)
+      (lib.attrNames genaiCodingMcpFamilies);
+
   # Everything claude-local gets that plain `claude` does not, beyond
   # the wrapper's env: the statusline (shared) plus the tool exclusions
   # below.
@@ -1004,7 +1018,7 @@ ${claudeCompactCase}
   # mid-task as a tool error instead of arriving as "this harness has no
   # web", which is the worse of the two.
   #
-  # `mcp__genai__web_search` is the replacement and was already on the
+  # `mcp__genai-web__web_search` is the replacement and was already on the
   # gateway: SearXNG on the controller, 473 chars of schema against
   # WebSearch's 877. Denying the built-in is also what stops a model
   # choosing the broken one when both are offered.
@@ -1015,36 +1029,19 @@ ${claudeCompactCase}
   # the gateway replaces it (`ingest_url` files a URL into a collection,
   # which is a different act, and is denied above).
   #
-  # WHY VIDEO IS DENIED HERE WHEN THE SERVER ALREADY DROPS IT. genai-server
-  # decides this once, in `mediaTools.chatWorkflows` (off): the MCP gateway
-  # reads media-tools' chat-facing spec, which leaves the eleven curated
-  # ComfyUI graphs out, so today the gateway hands over 27 tools (~11k
-  # tokens) and not one of them is a `workflow_`. This rule changes nothing
-  # against that default and is not a second opinion about it — the server's
-  # reasoning (a video graph is a minutes-long exclusive GPU hold assembled
-  # from a form, which is Studio's job) is the same one that applies here,
-  # only more so.
-  #
-  # It is here because that knob is global and its constituency is Open
-  # WebUI: turning it on to give CHAT models video would also hand them to
-  # a coding harness, ~12k tokens of schema for a capability no coding
-  # session reaches for. This keeps the harness's set independent of that
-  # decision. Drop the rule if the two should move together.
+  # NO VIDEO RULE ANY MORE. There used to be an `mcp__genai__workflow_*`
+  # deny here, to keep the curated ComfyUI graphs out if genai-server's
+  # `mediaTools.chatWorkflows` were ever turned on for Open WebUI's sake.
+  # Those graphs live on the gateway's media family, which this harness no
+  # longer connects to (genaiCodingMcpFamilies), so the rule would name
+  # tools that cannot arrive.
   #
   # A deny rule whose tool name is a bare glob REMOVES the tool from the
   # model's context rather than merely refusing the call, which is what
   # makes it worth writing at the client at all (verified on Claude Code
-  # 2.1.223 against a stub endpoint, back when the gateway still served the
-  # complete spec: 38 MCP tools handed to the model without the rule, 27
-  # with it, and no `workflow_` among them). A glob matching nothing is not
-  # a startup warning — names containing `_` or `*` are exempt from that
-  # check — so it costs nothing while it is redundant.
-  #
-  # The glob is the whole video surface only because every graph
-  # genai-server's `comfyui.workflows` ships today is a video graph — the
-  # option is generic and its own example is a poster render. A non-video
-  # graph added there would come through as `workflow_<name>` and be
-  # excluded with them, so it would need naming here.
+  # 2.1.223 against a stub endpoint). A name matching nothing is not a
+  # startup warning — names containing `_` or `*` are exempt from that
+  # check — so the drop list's media and memory names cost nothing.
   # CLAUDE CODE'S OWN TOOLS, CULLED THE SAME WAY AND FOR THE SAME REASON.
   # The gateway is not where the context goes: of the ~29k tokens of schema
   # on every turn, 16.7k is built-in and 12.3k is the stack's. `Workflow` by
@@ -1124,9 +1121,9 @@ ${claudeCompactCase}
     # Measured end to end against the stub: 58 tools/~29.0k tokens ->
     # 17 tools/~6.1k, i.e. ~23k of window handed back on every turn.
     permissions.deny =
-      [ "WebSearch" "mcp__genai__workflow_*" ]
+      [ "WebSearch" ]
       ++ claudeBuiltinsOffForLocal
-      ++ map (t: "mcp__genai__${t}") genaiCodingTools.drop;
+      ++ genaiCodingDropNames (s: t: "mcp__${s}__${t}");
   });
 
   # `*` rather than `+`: `+` replaces a whole top-level object, which would
@@ -1142,12 +1139,11 @@ ${claudeCompactCase}
     mv "$tmp" "$settings"
   '';
 
-  # The genai stack's tools, over MCP. The gateway turns each tool server's
-  # OpenAPI into MCP tools, so web search, image generation and editing,
-  # segmentation, speech, the knowledge collections, the memory store and
-  # the code sandbox all arrive without a second copy of any tool logic —
-  # and a tool added to a tool server appears here on the gateway's next
-  # refresh, with nothing to update on this side.
+  # The genai stack's tools, over MCP: the web and knowledge families only
+  # (genaiCodingMcpFamilies), one server each. The gateway turns each tool
+  # server's OpenAPI into MCP tools, so a tool added to either family
+  # appears here on the gateway's next refresh with nothing to update on
+  # this side — and one added to media, memory or code does not appear.
   #
   # WHY THIS IS MERGED IN RATHER THAN PASSED ON THE COMMAND LINE. Claude
   # Code reads MCP servers only from its config dir's `.claude.json`;
@@ -1158,9 +1154,16 @@ ${claudeCompactCase}
   # (`claude-local mcp list`). So it goes in the file, the same way the
   # settings above do, and `*` keeps any server added with `claude mcp add`.
   claudeLocalMcp = builtins.toJSON {
-    mcpServers.genai = { type = "http"; url = genaiMcpUrl; };
+    mcpServers = lib.mapAttrs (_: path: {
+      type = "http";
+      url = "${genaiMcpUrl}${path}";
+    }) genaiCodingMcpFamilies;
   };
 
+  # `del(.mcpServers.genai)` FIRST, because `*` only ever adds: the
+  # whole-gateway server this used to declare under that name would
+  # otherwise survive every activation beside the two family servers, and
+  # bring back exactly the tools they exist to leave out.
   mergeClaudeLocalMcp = pkgs.writeShellScript "claude-local-mcp-merge" ''
     set -eu
     cfg="$HOME/.claude-local/.claude.json"
@@ -1168,7 +1171,7 @@ ${claudeCompactCase}
     [ -s "$cfg" ] || echo '{}' > "$cfg"
     tmp=$(mktemp)
     ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg claudeLocalMcp} \
-      '. * $managed' "$cfg" > "$tmp"
+      'del(.mcpServers.genai) * $managed' "$cfg" > "$tmp"
     mv "$tmp" "$cfg"
   '';
 
@@ -1350,43 +1353,32 @@ ${claudeCompactCase}
         options = { temperature = m.temperature; top_p = m.topP; };
       }) genaiModels;
     };
-    # The same tools claude-local gets, from the same gateway. opencode
+    # The same tools claude-local and zcode-local get: the gateway's web and
+    # knowledge families, one server each (genaiCodingMcpFamilies). opencode
     # registers an MCP server's tools as `<server>_<tool>`, so these arrive
-    # as `genai_web_search`, `genai_generate_image` and so on.
+    # as `genai-web_web_search`, `genai-knowledge_search_documents` and so on.
     #
     # TIMEOUT IS NOT OPTIONAL HERE. opencode's default for an MCP request is
-    # 5 SECONDS. Every generation tool on this box is slower than that
-    # cold — the gateway's own ceiling is 900s because a tool call can
-    # unload the chat model and hold the card for minutes — so at the
-    # default `genai_generate_image` cannot succeed, and the failure looks
-    # like a broken tool rather than a clock.
-    mcp.genai = {
+    # 5 SECONDS, and a search or a page fetch through the controller can
+    # take longer than that; the gateway's own ceiling is 900s. At the
+    # default the failure looks like a broken tool rather than a clock.
+    mcp = lib.mapAttrs (_: path: {
       type = "remote";
-      url = genaiMcpUrl;
+      url = "${genaiMcpUrl}${path}";
       enabled = true;
       timeout = 900000;
-    };
-    # Video, for the reason spelled out at claudeLocalManagedSettings:
-    # already absent while `mediaTools.chatWorkflows` is off, kept out of the
-    # harness if that is ever turned on for Open WebUI's sake. opencode's
-    # `tools` map takes globs and is evaluated against the same
-    # `<server>_<tool>` names.
-    #
-    # The rest of the exclusions are the SAME LIST claude-local denies, from
-    # the same binding, so the two harnesses cannot end up carrying
-    # different tool budgets against the same gateway. Written as exact
-    # names rather than the glob families claude-local could have used: the
-    # glob POSITIONS were verified on Claude Code (leading, middle and
-    # trailing all match) and nothing here has verified opencode's, so this
-    # side spends a longer list on not having to find out from a tool that
-    # quietly stayed.
+    }) genaiCodingMcpFamilies;
+    # The SAME LIST claude-local and zcode-local deny, from the same
+    # binding, so the harnesses cannot end up carrying different tool
+    # budgets against the same gateway — today that is the knowledge
+    # writes. Exact names rather than globs: glob POSITIONS were verified
+    # on Claude Code and nothing here has verified opencode's.
     #
     # No WebSearch equivalent to deny — opencode has no Anthropic web search
     # to break. Its own `webfetch` is the counterpart of the one Claude Code
     # keeps.
-    tools = { "genai_workflow_*" = false; }
-      // lib.listToAttrs
-        (map (t: lib.nameValuePair "genai_${t}" false) genaiCodingTools.drop);
+    tools = lib.listToAttrs
+      (genaiCodingDropNames (s: t: lib.nameValuePair "${s}_${t}" false));
     # UNCONDITIONAL now, where it used to be logistikon-only. That gate was
     # right while this config was the SHARED one: a default model pointed at
     # a server the machine may be nowhere near would have hijacked

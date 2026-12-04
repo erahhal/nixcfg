@@ -745,7 +745,7 @@
     aiCoding = {
       localModel = lib.mkOption {
         type = lib.types.str;
-        default = "qwen38-125b-a6b-q5-1m";
+        default = "qwen38-125b-a6b-q5-uc-1m";
         example = "qwen38-27b-224k";
         description = ''
           The model every `*-local` harness reaches for when none is given:
@@ -770,6 +770,17 @@
           configuration.nix until 2026-08-04, which meant the laptops kept
           quietly getting the old value while the box that needed the setting
           least was the only one with it.
+
+          `qwen38-125b-a6b-q5-uc-1m` SINCE 2026-12-01: the entry below with
+          huihui-ai's v2 abliteration, i.e. `-q5-uc`'s file with `-q5-1m`'s
+          YaRN 4 and 1048576 window. Same quant, same shapes, same Strata
+          configuration, so everything said about `-q5-1m` below (RAM,
+          images, YaRN on every prompt, compaction) is expected to hold —
+          and is NOT MEASURED on these weights: the entry had never been
+          loaded when it took this option. Abliteration is lossy and huihui
+          publishes no KL or refusal figures. `qwen38-125b-a6b-q5-1m` is the
+          same window on the official weights, and the value to go back to
+          if this one turns out worse at the work.
 
           `qwen38-125b-a6b-q5-1m` SINCE 2026-11-02: the Q5 below, same file,
           on Strata with YaRN at factor 4 and a 1048576 window. What it
@@ -910,7 +921,7 @@
       };
       claudeCompactAtModels = lib.mkOption {
         type = lib.types.attrsOf lib.types.ints.unsigned;
-        default = { qwen38-125b-a6b-q5-1m = 0; };
+        default = { qwen38-125b-a6b-q5-1m = 0; qwen38-125b-a6b-q5-uc-1m = 0; };
         example = { qwen38-125b-a6b-q5-1m = 524288; };
         description = ''
           Per-model replacements for `claudeCompactAt`, keyed by the name a
@@ -929,6 +940,10 @@
           compaction failed: summarization produced empty response",
           recoverable only by /clear). Nothing about this model is known to
           avoid that; if it happens, this entry is what to change.
+
+          `qwen38-125b-a6b-q5-uc-1m = 0` SINCE 2026-12-01, the same trial on
+          the same window: it took `localModel` from `-q5-1m`, and without
+          its own entry here it would have gone back to compacting at 143360.
         '';
       };
       claudeBackgroundModel = lib.mkOption {
