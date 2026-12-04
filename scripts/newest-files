@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+#
+# List the most recently modified files under a path, newest first.
+#
+#   newest-files                 20 newest files under the current directory
+#   newest-files ~/Downloads     20 newest files under ~/Downloads
+#   newest-files -n 50 /etc      50 newest files under /etc
+#   newest-files ~/a ~/b         20 newest files across both ~/a and ~/b
+
+set -euo pipefail
+
+count=20
+paths=()
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") [-n COUNT] [PATH...]
+
+List the COUNT most recently modified files under the given PATHs
+(recursively, merged into one list), newest first.
+Defaults: COUNT=20, PATH=current directory.
+
+Options:
+  -n, --count COUNT   number of files to list (default 20)
+  -h, --help          show this help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -n|--count)
+      [[ $# -ge 2 ]] || { echo "error: $1 needs a value" >&2; exit 2; }
+      count=$2; shift 2 ;;
+    -n*)        count=${1#-n}; shift ;;
+    --count=*)  count=${1#--count=}; shift ;;
+    -h|--help)  usage; exit 0 ;;
+    --)         shift; break ;;
+    -*)         echo "error: unknown option $1" >&2; usage >&2; exit 2 ;;
+    *)          paths+=("$1"); shift ;;
+  esac
+done
+paths+=("$@")
+[[ ${#paths[@]} -gt 0 ]] || paths=(.)
+
+if ! [[ $count =~ ^[1-9][0-9]*$ ]]; then
+  echo "error: count must be a positive integer, got '$count'" >&2
+  exit 2
+fi
+for p in "${paths[@]}"; do
+  if [[ ! -e $p ]]; then
+    echo "error: '$p' does not exist" >&2
+    exit 1
+  fi
+done
+
+# NUL-delimited end to end so names with spaces or newlines survive.
+# Fields: epoch mtime (sort key) <TAB> human-readable mtime <TAB> path.
+# Unreadable directories are skipped quietly.
+# "./" prefix keeps a path that starts with "-" from being read as a find
+# option or expression.
+find_paths=()
+for p in "${paths[@]}"; do
+  [[ $p == -* ]] && find_paths+=("./$p") || find_paths+=("$p")
+done
+find "${find_paths[@]}" -type f -printf '%T@\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\0' 2>/dev/null \
+  | sort -z -t $'\t' -k1,1 -rn \
+  | head -z -n "$count" \
+  | cut -z -f2- \
+  | sed -z 's/^\([^\t]*:[0-9][0-9]\)\.[0-9]*\t/\1  /' \
+  | tr '\0' '\n' \
+  || true
