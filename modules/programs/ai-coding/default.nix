@@ -821,7 +821,7 @@ ${claudeCompactCase}
   # commit messages. statusLine points at the claude-statusbar flake's `cs`
   # binary (see home.packages); on Netflix hosts nflx-nixcfg merges the same
   # `cs render` into ~/.claude and ~/.claude-vanilla.
-  claudeManagedSettings = builtins.toJSON ({
+  claudeManagedSettings = builtins.toJSON (lib.recursiveUpdate claudeNoBugReports ({
     includeCoAuthoredBy = false;
     statusLine = (builtins.fromJSON claudeStatusBarSettings).statusLine;
   } // claudeTerminalSettings // claudeAgentSettings
@@ -832,7 +832,31 @@ ${claudeCompactCase}
       remoteControlAtStartup = true;
       inputNeededNotifEnabled = true;
       agentPushNotifEnabled = true;
-    });
+    }));
+
+  # No bug reports to Anthropic, from claude and claude-local alike
+  # (2026-12-06), and no feedback survey. Checked against the 2.1.326 binary:
+  #   feedbackDrafts = "off": the SendFeedback tool, through which the model
+  #     drafts a bug report on its own and queues it for you to send. Read
+  #     from user settings; per the schema, "off disables the tool entirely
+  #     so drafts are never queued" (the default, "notify", shows a notice
+  #     for each draft).
+  #   DISABLE_FEEDBACK_COMMAND: /feedback, also called /bug. The older
+  #     DISABLE_BUG_COMMAND is still read and does the same thing.
+  #   DISABLE_ERROR_REPORTING: automatic crash and error reports. Plain
+  #     `claude` didn't set it until now.
+  #   CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: the occasional "How is Claude
+  #     doing?" session rating. Not a bug report, but it asks you to send
+  #     feedback all the same. Every survey trigger in the binary checks it.
+  # recursiveUpdate, not `//`: claudeAgentSettings has an `env` too.
+  claudeNoBugReports = {
+    feedbackDrafts = "off";
+    env = {
+      DISABLE_FEEDBACK_COMMAND = "1";
+      DISABLE_ERROR_REPORTING = "1";
+      CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY = "1";
+    };
+  };
 
   # Claude Code's own multi-agent features, picked over the third-party
   # managers (2026-11-29). Agent view (`claude --bg`, `claude agents`,
@@ -1097,7 +1121,7 @@ ${claudeCompactCase}
     "TaskOutput"
   ];
 
-  claudeLocalManagedSettings = builtins.toJSON (claudeTerminalSettings // {
+  claudeLocalManagedSettings = builtins.toJSON (lib.recursiveUpdate claudeNoBugReports (claudeTerminalSettings // {
     inherit (builtins.fromJSON claudeStatusBarSettings) statusLine;
     # Telemetry, crash reports and update checks off. THE KEYS ARE ENV
     # VARS, not settings fields — `telemetry`, `error_reporting` and
@@ -1124,7 +1148,7 @@ ${claudeCompactCase}
       [ "WebSearch" ]
       ++ claudeBuiltinsOffForLocal
       ++ genaiCodingDropNames (s: t: "mcp__${s}__${t}");
-  });
+  }));
 
   # `*` rather than `+`: `+` replaces a whole top-level object, which would
   # drop any allow rules Claude Code has written next to our deny list.
