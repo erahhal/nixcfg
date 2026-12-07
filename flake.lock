@@ -913,10 +913,10 @@
     "homefree-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796600714,
-        "narHash": "sha256-3Ut4jcNVBx7Xm1lQyAmDw/Cw869HQeTVhy7eGxRSzl4=",
+        "lastModified": 1796601733,
+        "narHash": "sha256-QqD++laxU/TzaKID21VFU69FlwmoAOLlso1Q3bbDYOU=",
         "ref": "refs/heads/main",
-        "rev": "01cb15addabb9e63e431342720073a1d6f3bb296",
+        "rev": "54b8d6a24cd43d8ea5bf6b3a272cc1e357e0a62b",
         "shallow": true,
         "type": "git",
         "url": "https://git.homefree.host/homefree/homefree"
