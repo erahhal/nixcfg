@@ -1,6 +1,6 @@
 ## See: https://nixos.wiki/wiki/AMD_GPU
 
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, utils, ... }:
 let
   cfg = config.nixcfg.hardware.gfx-amd;
 in
@@ -12,6 +12,21 @@ in
   config = lib.mkIf cfg.enable {
     ## Use AMD GPU from the start
     boot.initrd.kernelModules = [ "amdgpu" ];
+
+    # Hold the LUKS passphrase prompt until amdgpu owns the console.
+    # systemd-modules-load inserts amdgpu (above), but systemd-cryptsetup@
+    # isn't ordered after it, so the prompt appears on the firmware
+    # framebuffer (simpledrm, 160x50) at ~1.9s.  amdgpu then takes the
+    # console over at ~3.8-5.8s (dummy console -> 180x56) and udev re-runs
+    # systemd-vconsole-setup on the new framebuffer; keys typed during that
+    # window are dropped and the passphrase has to be started over.
+    # Ordering after both pushes the prompt past the switch (~4s later).
+    boot.initrd.systemd.services = lib.mapAttrs' (name: _:
+      lib.nameValuePair "systemd-cryptsetup@${utils.escapeSystemdPath name}" {
+        overrideStrategy = "asDropin";
+        after = [ "systemd-modules-load.service" "systemd-vconsole-setup.service" ];
+      }
+    ) config.boot.initrd.luks.devices;
 
     hardware = {
       graphics = {
