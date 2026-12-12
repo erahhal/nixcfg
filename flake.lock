@@ -790,18 +790,18 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797065698,
-        "narHash": "sha256-tULhKUPAKjt4HyQ4KCJSP4+ueRpx4yETUXF6uU7Co5M=",
+        "lastModified": 1797066217,
+        "narHash": "sha256-B4VY6qbqN6J1SkOUFXqLu9ahlGm4cCly7c728Lgkk7M=",
         "ref": "main",
-        "rev": "8db9a5d09cc9900a4dd3f03866ecb233d70de0bf",
-        "revCount": 7,
+        "rev": "971b900920f444885c1b8bd7e546638de86981bc",
+        "revCount": 8,
         "type": "git",
-        "url": "ssh://git@git.homefree.host:3022/erahhal/genai-dev.git"
+        "url": "ssh://git@git.homefree.host:3022/homefree/genai-dev.git"
       },
       "original": {
         "ref": "main",
         "type": "git",
-        "url": "ssh://git@git.homefree.host:3022/erahhal/genai-dev.git"
+        "url": "ssh://git@git.homefree.host:3022/homefree/genai-dev.git"
       }
     },
     "genai-server": {

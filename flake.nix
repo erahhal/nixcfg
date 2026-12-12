@@ -103,7 +103,7 @@
     # (ours predates Bifrost in nixpkgs). The harnesses still use our pkgs.
     genai-dev = {
       type = "git";
-      url = "ssh://git@git.homefree.host:3022/erahhal/genai-dev.git";
+      url = "ssh://git@git.homefree.host:3022/homefree/genai-dev.git";
       ref = "main";
     };
 
