@@ -272,23 +272,24 @@ in
           src = pkgs.zsh-powerlevel10k;
           file = "share/zsh-powerlevel10k/powerlevel10k.zsh-theme";
         }
+        # Was loaded through zplug, which was dropped: its only job was this
+        # one plugin, cloned at runtime into ~/.zplug, and every `zplug load`
+        # deletes and recreates ~/.zplug/log/load_success.log. When tmux
+        # restores a dozen panes at once after a reboot, one shell deletes
+        # the file while another is locking it, and that pane prints a screen
+        # of "failed to open ... load_success.log" and "Can't acquire lock".
+        {
+          name = "zsh-nix-shell";
+          src = pkgs.zsh-nix-shell;
+          file = "share/zsh-nix-shell/nix-shell.plugin.zsh";
+        }
+        ## Now using atuin
+        # erahhal/zsh-directory-history
       ];
-
-      zplug = {
-        enable = true;
-        plugins = [
-          { name = "chisui/zsh-nix-shell"; }
-
-          # { name = "romkatv/powerlevel10k"; }
-
-          ## Now using atuin
-          # { name = "erahhal/zsh-directory-history"; }
-        ];
-      };
 
       initContent = lib.mkMerge [
         # Print the quote first so it shows immediately, rather than after
-        # zplug/oh-my-zsh/compinit/etc. finish loading.
+        # plugins/oh-my-zsh/compinit/etc. finish loading.
         (lib.mkOrder 100 ''
           random_quote_cow() {
             local quotes_file="$1"

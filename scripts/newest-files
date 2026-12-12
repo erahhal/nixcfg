@@ -6,23 +6,39 @@
 #   newest-files ~/Downloads     20 newest files under ~/Downloads
 #   newest-files -n 50 /etc      50 newest files under /etc
 #   newest-files ~/a ~/b         20 newest files across both ~/a and ~/b
+#   newest-files -x .git -x node_modules -x '*.log'
+#                                skip .git and node_modules trees and log files
 
 set -euo pipefail
 
 count=20
 paths=()
+excludes=()
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [-n COUNT] [PATH...]
+Usage: $(basename "$0") [-n COUNT] [-x PATTERN]... [PATH...]
 
 List the COUNT most recently modified files under the given PATHs
 (recursively, merged into one list), newest first.
 Defaults: COUNT=20, PATH=current directory.
 
 Options:
-  -n, --count COUNT   number of files to list (default 20)
-  -h, --help          show this help
+  -n, --count COUNT       number of files to list (default 20)
+  -x, --exclude PATTERN   skip files and directories matching the shell glob
+                          PATTERN (repeatable); a matching directory is not
+                          searched at all
+  -h, --help              show this help
+
+Exclude patterns:
+  NAME        no "/": matched against each file or directory name,
+              e.g. .git, node_modules, '*.log', '.*' (hidden entries)
+  A/B         contains "/": matched against the end of the path as it
+              is printed, e.g. nixcfg/result, ~/Code/nixcfg/result;
+              "*" can span directories here
+  PATTERN/    trailing "/": only matches directories, e.g. build/
+Quote patterns containing wildcards so the shell doesn't expand them.
+Exclusions apply to what is found under each PATH, never to the PATH itself.
 EOF
 }
 
@@ -33,6 +49,11 @@ while [[ $# -gt 0 ]]; do
       count=$2; shift 2 ;;
     -n*)        count=${1#-n}; shift ;;
     --count=*)  count=${1#--count=}; shift ;;
+    -x|--exclude)
+      [[ $# -ge 2 ]] || { echo "error: $1 needs a value" >&2; exit 2; }
+      excludes+=("$2"); shift 2 ;;
+    -x*)          excludes+=("${1#-x}"); shift ;;
+    --exclude=*)  excludes+=("${1#--exclude=}"); shift ;;
     -h|--help)  usage; exit 0 ;;
     --)         shift; break ;;
     -*)         echo "error: unknown option $1" >&2; usage >&2; exit 2 ;;
@@ -53,16 +74,61 @@ for p in "${paths[@]}"; do
   fi
 done
 
+# Turn the exclude patterns into one find expression:
+#   \( -name P1 -o \( -type d -path */P2 \) -o ... \) -prune
+# -prune stops find descending into a matching directory, and because the
+# expression is then true, the "-o ... -printf" branch below never prints
+# a matching file either.
+exclude_expr=()
+for x in "${excludes[@]}"; do
+  pat=$x
+  dir_only=0
+  if [[ $pat == */ ]]; then
+    dir_only=1
+    while [[ $pat == */ ]]; do pat=${pat%/}; done
+  fi
+  if [[ -z $pat ]]; then
+    echo "error: invalid exclude pattern '$x'" >&2
+    exit 2
+  fi
+  if [[ $pat == */* ]]; then
+    # Path pattern: either the whole printed path or a tail of it that
+    # starts right after a "/".
+    test=( \( -path "$pat" -o -path "*/$pat" \) )
+  else
+    test=( -name "$pat" )
+  fi
+  (( dir_only )) && test=( \( -type d "${test[@]}" \) )
+  (( ${#exclude_expr[@]} )) && exclude_expr+=( -o )
+  exclude_expr+=( "${test[@]}" )
+done
+prune=()
+(( ${#exclude_expr[@]} )) && prune=( \( "${exclude_expr[@]}" \) -prune -o )
+
+# Directories are searched with -mindepth 1 so a pattern like '.*' can't
+# prune the starting point itself ("." or "~/.config"); paths that aren't
+# directories are listed as given.
+# "./" prefix keeps a path that starts with "-" from being read as a find
+# option or expression.
+dirs=()
+others=()
+for p in "${paths[@]}"; do
+  [[ $p == -* ]] && p="./$p"
+  if [[ -d $p ]]; then dirs+=("$p"); else others+=("$p"); fi
+done
+
 # NUL-delimited end to end so names with spaces or newlines survive.
 # Fields: epoch mtime (sort key) <TAB> human-readable mtime <TAB> path.
 # Unreadable directories are skipped quietly.
-# "./" prefix keeps a path that starts with "-" from being read as a find
-# option or expression.
-find_paths=()
-for p in "${paths[@]}"; do
-  [[ $p == -* ]] && find_paths+=("./$p") || find_paths+=("$p")
-done
-find "${find_paths[@]}" -type f -printf '%T@\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\0' 2>/dev/null \
+fmt='%T@\t%TY-%Tm-%Td %TH:%TM:%TS\t%p\0'
+{
+  if (( ${#dirs[@]} )); then
+    find "${dirs[@]}" -mindepth 1 "${prune[@]}" -type f -printf "$fmt" 2>/dev/null || true
+  fi
+  if (( ${#others[@]} )); then
+    find "${others[@]}" -maxdepth 0 -type f -printf "$fmt" 2>/dev/null || true
+  fi
+} \
   | sort -z -t $'\t' -k1,1 -rn \
   | head -z -n "$count" \
   | cut -z -f2- \

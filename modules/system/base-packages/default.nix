@@ -60,6 +60,7 @@ let userParams = config.hostParams.user; in
     gcc
     gdb
     gettext
+    gh
     git
     git-lfs
     glow

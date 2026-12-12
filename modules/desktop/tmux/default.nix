@@ -233,12 +233,20 @@ let
     # smart pane switching with awareness of vim splits
     # - Local vim: vim-tmux-navigator handles edge fallthrough
     # - Remote vim (SSH/et): title contains edge markers (~L, ~R, ~T, ~B) - fallthrough if at edge
-    bind -n C-h run-shell 'cmd="$(tmux display-message -p "#{pane_current_command}")"; title="$(tmux display-message -p "#{pane_title}")"; if echo "$cmd" | grep -iqE "(vim|nvim)"; then tmux send-keys C-h; elif echo "$title" | grep -iqE "(vim|nvim)"; then if echo "$title" | grep -q "~L"; then tmux select-pane -L; else tmux send-keys C-h; fi; else tmux select-pane -L; fi'
-    bind -n C-j run-shell 'cmd="$(tmux display-message -p "#{pane_current_command}")"; title="$(tmux display-message -p "#{pane_title}")"; if echo "$cmd" | grep -iqE "(vim|nvim)"; then tmux send-keys C-j; elif echo "$title" | grep -iqE "(vim|nvim)"; then if echo "$title" | grep -q "~B"; then tmux select-pane -D; else tmux send-keys C-j; fi; else tmux select-pane -D; fi'
-    bind -n C-k run-shell 'cmd="$(tmux display-message -p "#{pane_current_command}")"; title="$(tmux display-message -p "#{pane_title}")"; if echo "$cmd" | grep -iqE "(vim|nvim)"; then tmux send-keys C-k; elif echo "$title" | grep -iqE "(vim|nvim)"; then if echo "$title" | grep -q "~T"; then tmux select-pane -U; else tmux send-keys C-k; fi; else tmux select-pane -U; fi'
-    bind -n C-l run-shell 'cmd="$(tmux display-message -p "#{pane_current_command}")"; title="$(tmux display-message -p "#{pane_title}")"; if echo "$cmd" | grep -iqE "(vim|nvim)"; then tmux send-keys C-l; elif echo "$title" | grep -iqE "(vim|nvim)"; then if echo "$title" | grep -q "~R"; then tmux select-pane -R; else tmux send-keys C-l; fi; else tmux select-pane -R; fi'
-    # C-\ switches to last pane
-    bind -n 'C-\' run "(tmux display-message -p '#{pane_current_command}' | grep -iqE '(vim|nvim)' && tmux send-keys 'C-\\') || (tmux display-message -p '#{pane_title}' | grep -iqE '(vim|nvim)' && tmux send-keys 'C-\\') || tmux select-pane -l"
+    #
+    # Rule: send the key to the pane if its command matches /vim/i, or if its
+    # title matches /vim/i without this direction's edge marker; otherwise
+    # move to the neighbouring pane. Evaluated with tmux formats (if -F), so a
+    # keypress forks nothing. The previous run-shell version spawned sh, two
+    # `tmux display-message` clients, grep and a third tmux client per press
+    # (~20 ms at full clock, ~60 ms with the CPU capped), and pasted the pane
+    # title unquoted into a shell command.
+    bind -n C-h if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~L,#{pane_title}}}}}' { send-keys C-h } { select-pane -L }
+    bind -n C-j if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~B,#{pane_title}}}}}' { send-keys C-j } { select-pane -D }
+    bind -n C-k if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~T,#{pane_title}}}}}' { send-keys C-k } { select-pane -U }
+    bind -n C-l if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~R,#{pane_title}}}}}' { send-keys C-l } { select-pane -R }
+    # C-\ switches to last pane (vim panes get the key instead)
+    bind -n 'C-\' if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{m/ri:vim,#{pane_title}}}' { send-keys 'C-\' } { select-pane -l }
 
     set -g extended-keys on
     set -g extended-keys-format csi-u
