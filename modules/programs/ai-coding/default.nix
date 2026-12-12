@@ -900,6 +900,7 @@ in
         endpoint = {
           openai = "${gatewayUrl}/v1";
           anthropic = "${gatewayUrl}/anthropic";
+          gemini = "${gatewayUrl}/genai";
         };
         # Solo mode: loopback, no key checked. Clients still want one.
         apiKey = "dummy";
@@ -918,6 +919,24 @@ in
         enable = true;
         profile = "local";
       };
+
+      # The rest of the harnesses, on the gateway profile: any model the
+      # gateway reaches, from each. pi-gw, crush-gw, codex-gw; gemini-gw
+      # only with a Gemini key (Gemini CLI can reach Gemini models only);
+      # and Continue's ~/.continue/config.yaml for VS Code.
+      harnesses.pi.profiles.gw = lib.mkIf gatewayOn { };
+      harnesses.crush.profiles.gw = lib.mkIf gatewayOn {
+        # No AI trailers in commits, as for claude and qwen.
+        settings.options.attribution = { trailer_style = "none"; generated_with = false; };
+      };
+      harnesses.codex.profiles.gw = lib.mkIf gatewayOn { };
+      harnesses.gemini-cli.profiles.gw = lib.mkIf (gatewayOn && gatewayCloudOn ? gemini) {
+        model = "gemini-pro-latest";
+      };
+      harnesses.continue.profiles = lib.optional gatewayOn "gw";
+
+      # `ai <harness> -m <model>`: the gateway first (it has everything).
+      ai.preferredProfiles = lib.optional gatewayOn "gw" ++ [ "local" ];
     };
   };
 }
