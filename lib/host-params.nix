@@ -1155,6 +1155,38 @@
             of those models (`claude-gw -l` lists them).
           '';
         };
+
+        remote = {
+          url = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "https://llm.example.org";
+            description = ''
+              Use a SHARED gateway (genai-dev's HomeFree app, llm.<domain>)
+              for the `gw` profile instead of running one here. Mutually
+              exclusive with `enable`.
+            '';
+          };
+          keyFile = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = ''
+              File holding this machine's virtual key for that gateway
+              (an agenix secret; the gateway generates it into
+              /var/lib/genai-dev-gateway/keys/<name>).
+            '';
+          };
+          providers = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "anthropic" "openrouter" ];
+            description = ''
+              Cloud providers the shared gateway serves, so their picks (from
+              gatewayCloud in modules/programs/ai-coding) are offered in the
+              harness pickers. Any model it serves works by name regardless.
+            '';
+          };
+        };
       };
 
       egressDeny = lib.mkOption {

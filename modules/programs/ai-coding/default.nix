@@ -621,7 +621,12 @@ let
   ## nixcfg-secrets is the whole of turning one on. Any model the provider
   ## serves still works by name (`claude-gw -m openai/<id>`); `pick` is only
   ## what the pickers list with a known window.
-  gatewayOn = config.hostParams.aiCoding.gateway.enable;
+  ## Run one here (solo), or use a shared one (genai-dev's HomeFree app)
+  ## through `remote`; either way the `gw` profile points at it.
+  gatewayCfg = config.hostParams.aiCoding.gateway;
+  gatewayLocal = gatewayCfg.enable;
+  gatewayRemote = gatewayCfg.remote.url != null;
+  gatewayOn = gatewayLocal || gatewayRemote;
   gatewayCloud = {
     anthropic = {
       type = "anthropic";
@@ -648,8 +653,12 @@ let
       ];
     };
   };
-  gatewayCloudOn = lib.filterAttrs (_: p: config.age.secrets ? ${p.secret}) gatewayCloud;
-  gatewayUrl = config.services.genai-dev.gateway.url;
+  ## Locally: the providers whose key secret this host has. Remote: the ones
+  ## the shared gateway is said to serve (its keys live there).
+  gatewayCloudOn =
+    if gatewayRemote then lib.filterAttrs (n: _: lib.elem n gatewayCfg.remote.providers) gatewayCloud
+    else lib.filterAttrs (_: p: config.age.secrets ? ${p.secret}) gatewayCloud;
+  gatewayUrl = if gatewayRemote then gatewayCfg.remote.url else config.services.genai-dev.gateway.url;
 
   ## What the gw profile offers: the local fleet as `local/<id>` (with the
   ## windows and sampling genai-server publishes) and each enabled cloud
@@ -663,7 +672,7 @@ let
 
 in
 {
-  services.genai-dev.gateway = lib.mkIf gatewayOn {
+  services.genai-dev.gateway = lib.mkIf gatewayLocal {
     enable = true;
     mode = "solo";
     providers = lib.mapAttrs (_: p: {
@@ -706,6 +715,14 @@ in
   # the catalog entirely, so a stale engine pin surfaces here as a build
   # failure that names the cause rather than as a 404 inside a session.
   assertions = [
+    {
+      assertion = !(gatewayLocal && gatewayRemote);
+      message = "hostParams.aiCoding.gateway: set enable (run one here) or remote.url (use a shared one), not both.";
+    }
+    {
+      assertion = gatewayRemote -> gatewayCfg.remote.keyFile != null;
+      message = "hostParams.aiCoding.gateway.remote.url needs remote.keyFile: the shared gateway refuses calls without a virtual key.";
+    }
     {
       assertion = builtins.hasAttr localModel genaiModels;
       message = "hostParams.aiCoding.localModel = \"${localModel}\" names no model this fleet serves."
@@ -902,8 +919,10 @@ in
           anthropic = "${gatewayUrl}/anthropic";
           gemini = "${gatewayUrl}/genai";
         };
-        # Solo mode: loopback, no key checked. Clients still want one.
-        apiKey = "dummy";
+        # Solo: loopback, no key checked (clients still want one). Shared:
+        # this machine's virtual key.
+        apiKey = if gatewayRemote then null else "dummy";
+        apiKeyFile = if gatewayRemote then gatewayCfg.remote.keyFile else null;
         models = gatewayModels;
         defaultModel = if gatewayHasClaude then "anthropic/claude-sonnet-5-5" else "local/${localModel}";
         # The same genai tool families as the local profile.
@@ -933,7 +952,8 @@ in
       harnesses.gemini-cli.profiles.gw = lib.mkIf (gatewayOn && gatewayCloudOn ? gemini) {
         model = "gemini-pro-latest";
       };
-      harnesses.continue.profiles = lib.optional gatewayOn "gw";
+      # Continue's config takes a literal key, so only the solo gateway.
+      harnesses.continue.profiles = lib.optional gatewayLocal "gw";
 
       # `ai <harness> -m <model>`: the gateway first (it has everything).
       ai.preferredProfiles = lib.optional gatewayOn "gw" ++ [ "local" ];

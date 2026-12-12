@@ -735,11 +735,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797060180,
-        "narHash": "sha256-Ap99CvqgjCXCr+4pYWZx988xOjuEiuW5wVmGiTR6r2c=",
+        "lastModified": 1797060506,
+        "narHash": "sha256-Ry3Anw+JuqAAIPD/EGwpOo5pN4KLj+tClCpU3B1JN3M=",
         "ref": "main",
-        "rev": "1efe98c5ff132cc8ced452da70f95834ed5a1429",
-        "revCount": 5,
+        "rev": "b5de2ad25fbcdc0ca9b412fb400881da625750ec",
+        "revCount": 6,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/erahhal/genai-dev.git"
       },
