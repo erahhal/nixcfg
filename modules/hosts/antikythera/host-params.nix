@@ -118,6 +118,8 @@
       # The main Claude Code machine: its own /login instead of the shared
       # token, and every session reachable from the phone/web.
       claudeRemoteControl = true;
+      # genai-dev's gateway, solo: every model (local + cloud) at one URL.
+      gateway.enable = true;
     };
 
     programs = {

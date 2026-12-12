@@ -116,6 +116,14 @@
         };
       };
 
+      # genai-dev from the working tree, for testing a harness or gateway
+      # change before it is pushed.
+      genai-dev-local = mkApp "genai-dev-local" {
+        text = buildAndSwitch {
+          extraArgs = "--show-trace --override-input debug-mode github:boolean-option/true --override-input genai-dev ~/Code/genai-dev";
+        };
+      };
+
       nflx-local = mkApp "nixcfg-nflx-local" {
         text = buildAndSwitch {
           extraArgs = "--show-trace --override-input debug-mode github:boolean-option/true --override-input nflx-nixcfg ~/Code/nflx-nixcfg";

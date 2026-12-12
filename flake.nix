@@ -93,6 +93,20 @@
       ref = "main";
     };
 
+    # Provider-agnostic AI development: programs.genai-dev renders one model
+    # catalog per endpoint into every coding harness (claude-local,
+    # opencode-local, hermes-local, ...), plus the model gateway and the
+    # software factory. It never requires genai-server: the local fleet's
+    # models are handed to it from genai-server's lib.harnessModels here.
+    # NOT following our nixpkgs, deliberately: the gateway's Bifrost comes
+    # from genai-dev's own pin, the version its config is tested against
+    # (ours predates Bifrost in nixpkgs). The harnesses still use our pkgs.
+    genai-dev = {
+      type = "git";
+      url = "ssh://git@git.homefree.host:3022/erahhal/genai-dev.git";
+      ref = "main";
+    };
+
     # The house audio fleet (snapcast, run from the HomeFree box). Only its
     # `sender` module is used here -- a laptop's audio goes to the house as
     # a stream of its own; see modules/services/mediaserver-sender. That

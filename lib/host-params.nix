@@ -1140,6 +1140,23 @@
         '';
       };
 
+      gateway = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Run genai-dev's model gateway (Bifrost) on this machine, solo
+            mode: loopback only, no key needed. One URL for every model —
+            the local fleet through genai-server's bridge, plus each cloud
+            provider whose agenix key secret exists (anthropic-api-key,
+            openai-api-key, gemini-api-key, openrouter-api-key; the list is
+            gatewayCloud in modules/programs/ai-coding). Adds the `gw`
+            profile: claude-gw, opencode-gw and hermes-gw, which can run any
+            of those models (`claude-gw -l` lists them).
+          '';
+        };
+      };
+
       egressDeny = lib.mkOption {
         type = lib.types.bool;
         default = true;

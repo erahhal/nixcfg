@@ -44,6 +44,8 @@ in {
     # modules/system/nix-config does the same per host.
     inputs.home-manager.nixosModules.home-manager
     inputs.stylix.nixosModules.stylix
+    # Model gateway + software factory; inert until enabled.
+    inputs.genai-dev.nixosModules.default
   ];
 
   # Home-manager base wiring (included for every host)
@@ -59,6 +61,8 @@ in {
         inputs.lan-mouse.homeManagerModules.default
         inputs.plasma-manager.homeModules.plasma-manager
         inputs.steam-loader.homeManagerModules.default
+        # programs.genai-dev; set from hostParams in modules/programs/ai-coding.
+        inputs.genai-dev.homeManagerModules.default
       ];
 
       # TEMPORARY: nixpkgs' cargo setup hook now exports LIBGIT2_NO_VENDOR=1

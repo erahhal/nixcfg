@@ -1,41 +1,38 @@
 # Personal AI coding harnesses + OpenRouter commands.
 #
-# OpenRouter lives entirely here (never in nflx-nixcfg). On EVERY host we ship
-# `claude-openrouter` and `opencode-openrouter`. They read the OpenRouter key
-# from the shared agenix secret `openrouter-api-key` at runtime (never in the
-# nix store) and keep their own isolated config dirs, so they never clobber the
-# subscription / corp logins:
+# THE HARNESSES ARE genai-dev's (programs.genai-dev, ~/Code/genai-dev). This
+# module decides what they point at — the profiles, from hostParams.aiCoding
+# and genai-server's published catalog — and keeps the host policy genai-dev
+# has no business knowing: the subscription `claude` (claude-auth, Remote
+# Control), its managed settings and notify hook, the genai gateway's tool
+# lists, the fleet memory text, and the egress deny firewall. Every command
+# below has its own config dir, so none clobbers the subscription / corp
+# logins:
 #
-#   - claude-openrouter    -> Claude Code via OpenRouter (~/.claude-openrouter)
-#   - opencode-openrouter  -> opencode via OpenRouter (isolated XDG dirs)
-#   - opencode-local       -> opencode via the genai-server control plane
-#                             (isolated XDG dirs, so it never touches the
-#                             default or corp opencode config)
 #   - claude-local         -> Claude Code via the genai-server control
 #                             plane (~/.claude-local; pre-tuned env, plus
-#                             the stack's tools over MCP — see below).
-#                             Runs hostParams.aiCoding.localModel and holds
+#                             the stack's tools over MCP). Runs
+#                             hostParams.aiCoding.localModel and holds
 #                             agentReserve tokens of its window back for
 #                             background subagents; --no-reserve opts out.
+#   - opencode-local       -> opencode via the control plane (~/.opencode-local)
+#   - hermes-local         -> Hermes via the control plane (~/.hermes-local);
+#     hermes                  plain `hermes` with the same config, non-Netflix
+#                             hosts only (~/.hermes)
 #   - zcode-local          -> ZCode (Z.ai's coding agent, built from source
-#                             in pkgs/zcode) via the genai-server control
-#                             plane (~/.zcode-local; the same windows,
-#                             reserve and compaction point as claude-local,
-#                             and the stack's web + knowledge tools)
+#                             in genai-dev's pkgs/zcode) via the control plane
+#                             (~/.zcode-local; the same windows, reserve and
+#                             compaction point as claude-local)
+#   - qwen                 -> Qwen Code (Alibaba's gemini-cli fork) with the
+#                             fleet as its modelProviders catalog (~/.qwen)
 #
-# Hermes AI agent from Nous Research. Configured against the genai-server
-# control plane; provides isolated config dirs on other hosts:
+# OpenRouter lives entirely here (never in nflx-nixcfg). On EVERY host:
 #
-#   - hermes               -> Hermes CLI, non-Netflix hosts only, with the
-#                             same genai-server config as hermes-local
-#                             (~/.hermes)
-#   - hermes-local         -> Hermes with the genai-server control plane
-#                             pre-configured (~/.hermes-local)
+#   - claude-openrouter    -> Claude Code via OpenRouter (~/.claude-openrouter)
+#   - opencode-openrouter  -> opencode via OpenRouter (~/.opencode-openrouter)
 #
-# Qwen Code (Alibaba's gemini-cli fork):
-#
-#   - qwen36-35b-a3b                 -> pre-configured against the local genai-server
-#                             via a modelProviders catalog in ~/.qwen36-35b-a3b
+# both reading the key from the shared agenix secret `openrouter-api-key` at
+# run time (never in the nix store).
 #
 # The default `claude` (subscription) comes from base-user's claude-code on
 # every host, behind the claude-auth wrapper here everywhere but a Netflix
@@ -56,6 +53,7 @@
 
 let
   userParams = config.hostParams.user;
+  genaiDevLib = inputs.genai-dev.lib;
 
   ## Claude Code's BACKGROUND slot (titles, small classification calls).
   ## Empty pins it to the session's main model, which is the historical
@@ -81,10 +79,6 @@ let
   ## size of the window, so the window is not the conversation's budget.
   agentReserve = config.hostParams.aiCoding.agentReserve;
   claudeCompactAt = config.hostParams.aiCoding.claudeCompactAt;
-  ## Per-model replacements for that ceiling, as shell case branches.
-  claudeCompactCase = lib.concatStringsSep "\n" (lib.mapAttrsToList (n: v:
-    "        ${n}) COMPACT_CAP=${toString v}; COMPACT_PER_MODEL=1 ;;")
-    config.hostParams.aiCoding.claudeCompactAtModels);
 
   ## The model list comes from the genai-server flake, not from a copy here.
   ##
@@ -112,9 +106,6 @@ let
   genaiModels =
     if hostGenaiModels != { } then hostGenaiModels
     else inputs.genai-server.lib.harnessModels;
-  ## 262144 -> "256k". Written the way people say a context window.
-  ctxLabel = n: if n >= 1024 then "${toString (n / 1024)}k" else toString n;
-  modelLabel = m: "${m.label} (${ctxLabel m.context})";
   orCfg = userParams.openrouter;
   username = userParams.username;
 
@@ -160,14 +151,6 @@ let
     then config.age.secrets."openrouter-api-key".path
     else null;
 
-  # Export <var> from the decrypted key file at runtime, if configured.
-  openrouterExportKey = var:
-    lib.optionalString (apiKeyFile != null) ''
-      if [ -r "${apiKeyFile}" ]; then
-        export ${var}="$(${pkgs.coreutils}/bin/cat "${apiKeyFile}")"
-      fi
-    '';
-
   # Claude subscription token (`claude setup-token`) from the shared agenix
   # secret `claude-code-oauth-token`, if it's declared. Read at run time by
   # claude-auth below (or, on a Netflix host, at session login, see
@@ -206,324 +189,6 @@ let
       exec -a claude ${pkgs.claude-code}/bin/claude "$@"
     '');
 
-  # Claude Code against OpenRouter's Anthropic-compatible endpoint. Its own
-  # config dir keeps the OpenRouter API-key session from clobbering the
-  # subscription OAuth login that the default `claude` uses. The session's
-  # CLAUDE_CODE_OAUTH_TOKEN is dropped too: it ranks below ANTHROPIC_API_KEY,
-  # but would be sent to OpenRouter whenever that key is missing or declined.
-  claude-openrouter = pkgs.writeShellScriptBin "claude-openrouter" ''
-    #!${pkgs.bash}/bin/bash
-    unset CLAUDE_CODE_OAUTH_TOKEN
-    export CLAUDE_CONFIG_DIR="$HOME/.claude-openrouter"
-    export ANTHROPIC_BASE_URL="https://openrouter.ai/api"
-    ${openrouterExportKey "ANTHROPIC_API_KEY"}${lib.optionalString (orCfg.model != null) ''export ANTHROPIC_MODEL="${orCfg.model}"
-    ''}
-    exec ${pkgs.claude-code}/bin/claude "$@"
-  '';
-
-  # opencode via OpenRouter. Isolated XDG dirs so it never touches the default
-  # or corp opencode config; opencode's builtin openrouter provider reads
-  # OPENROUTER_API_KEY from the env, so no in-app key entry is needed.
-  opencode-openrouter = pkgs.writeShellScriptBin "opencode-openrouter" ''
-    #!${pkgs.bash}/bin/bash
-    export XDG_CONFIG_HOME="$HOME/.opencode-openrouter/config"
-    export XDG_DATA_HOME="$HOME/.opencode-openrouter/data"
-    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
-    ${openrouterExportKey "OPENROUTER_API_KEY"}
-    exec ${pkgs.opencode}/bin/opencode "$@"
-  '';
-
-  # opencode against the genai-server control plane. Isolated XDG dirs for
-  # the same reason as opencode-openrouter above, and one more that is the
-  # whole point of this command existing:
-  #
-  # `opencode` MEANS DIFFERENT THINGS ON DIFFERENT MACHINES. On a work host
-  # nflx-nixcfg owns that name and points it at the corp proxy; on a
-  # personal one this module used to write the local fleet's provider into
-  # the shared ~/.config/opencode/opencode.json. Same command, two servers,
-  # decided by which laptop you happened to open — which is a coin-flip
-  # about where a prompt goes, and no way to tell from the prompt.
-  #
-  # So the local one gets its own name and stops touching the default's
-  # config at all. `opencode` is now whatever that host says it is,
-  # `opencode-local` is this fleet everywhere, and `opencode-openrouter` is
-  # OpenRouter — the same trio as claude/claude-local/claude-openrouter.
-  # It carries no `pkgs.opencode` on the profile, so it is safe on a work
-  # host where that name is already taken.
-  opencode-local = pkgs.writeShellScriptBin "opencode-local" ''
-    #!${pkgs.bash}/bin/bash
-    export XDG_CONFIG_HOME="$HOME/.opencode-local/config"
-    export XDG_DATA_HOME="$HOME/.opencode-local/data"
-    mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
-    exec ${pkgs.opencode}/bin/opencode "$@"
-  '';
-
-  # Claude Code against the genai-server control plane (its LiteLLM
-  # Anthropic bridge). Own config dir so the dummy-token session never
-  # clobbers the subscription OAuth login. Env block mirrors the tuning in
-  # genai-server's README:
-  #  - haiku/background + subagent traffic pinned to the SAME warm model
-  #    (anything else 404s on llama-swap or thrashes swaps)
-  #  - attribution header off: it mutates the prompt prefix and silently
-  #    defeats llama-server's prefix cache (full re-prefill every turn)
-  #  - nonessential traffic off: parallel background calls serialize on the
-  #    single slot and evict the prompt cache
-  #  - thinking models are now SAFE here. The Anthropic bridge used to
-  #    drop reasoning_content entirely (it routed /v1/messages through the
-  #    OpenAI Responses API); as of 2026-08-03 it routes through
-  #    chat-completions and LiteLLM is patched so the streaming adapter
-  #    stops dropping each content block's first delta. Verified end to
-  #    end against qwen36-27b-128k.
-  # WHY THERE IS NO MODEL PICKER. Claude Code's /model list is not a query
-  # against the endpoint — it is three alias slots (opus/sonnet/haiku) plus
-  # whatever you type. Pointing those at DIFFERENT models breaks on this box:
-  # the haiku/background/subagent traffic runs CONCURRENTLY with the main
-  # model, so a single-slot llama-swap ends up trying to hold two models at
-  # once. On a 32GB card with a 23GB dense model that is not a slowdown, it
-  # is a failure to start. Hence all four pinned to one value.
-  #
-  # So the model is chosen per SESSION instead: `claude-local -m <id>`,
-  # or ANTHROPIC_MODEL in the environment. `-l` lists the fleet — generated
-  # from genai-server's published catalog, so it cannot drift from the
-  # server the way a hand-written list would.
-  claudeModelIds = lib.attrNames genaiModels;
-  claudeModelHelp = lib.concatMapStringsSep "\n" (n:
-    let m = genaiModels.${n}; in
-    "  ${n}${lib.fixedWidthString (lib.max 1 (18 - lib.stringLength n)) " " ""}${modelLabel m}")
-    claudeModelIds;
-  # id -> context, as a shell case. Claude Code has no idea how big a window
-  # `qwen36-27b-128k` has: its table covers Anthropic model ids, and for
-  # anything else it assumes the stock 200k. That is not cosmetic — it is why
-  # a 128k model overflows instead of compacting, because auto-compaction
-  # fires against the window Claude Code THINKS it has.
-  # ALIASES GET A BRANCH TOO. `-m` takes any name llama-swap resolves, and
-  # the catalog hands out aliases deliberately — `dense`, `uncensored`, and
-  # `qwen-dense-uc` since that entry was retired onto qwen38-27b-uc-128k. An alias
-  # that serves but has no branch here is the worst of both: the request
-  # works, so nothing looks wrong, and the window silently reverts to the
-  # 200k Claude Code assumes. Shell `case` takes `a|b)`, so one branch
-  # covers every name for a model.
-  claudeCtxCase = lib.concatMapStringsSep "\n" (n:
-    let m = genaiModels.${n}; in
-    "      ${lib.concatStringsSep "|" ([ n ] ++ (m.aliases or [ ]))}) CTX=${toString m.context} ;;")
-    claudeModelIds;
-  claude-local = pkgs.writeShellScriptBin "claude-local" ''
-    #!${pkgs.bash}/bin/bash
-    # The subscription token has no business on the LAN endpoint.
-    unset CLAUDE_CODE_OAUTH_TOKEN
-    export CLAUDE_CONFIG_DIR="$HOME/.claude-local"
-    export ANTHROPIC_BASE_URL="${genaiBaseUrl}"
-    export ANTHROPIC_AUTH_TOKEN=dummy
-    export ANTHROPIC_MODEL=''${ANTHROPIC_MODEL:-${localModel}}
-
-    # -m/--model picks the model for this session; -l/--list shows them;
-    # --no-reserve gives the conversation the whole window.
-    # Consumed here rather than passed through, so they never reach claude.
-    #
-    # LOOKED FOR ANYWHERE ON THE LINE, not only before the first other
-    # flag. The loop used to stop at the first argument it did not know,
-    # and `--model` is also claude's own flag, so one written after
-    # anything else went straight through: claude ran the model asked for
-    # under the window numbers worked out for the default. On 2026-11-15
-    # `--dangerously-skip-permissions --model qwen38-125b-a6b-q5 --resume`
-    # ran -q5 (262144) told it had -1m's 983040, compacting at 966656, and
-    # one turn took it from 92k to 245k: past where it could answer, and
-    # past where it could still be compacted. Only `--` ends the scan.
-    RESERVE=${toString agentReserve}
-    LIST=""
-    PASS=()
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        -m|--model)
-          if [ $# -lt 2 ]; then
-            echo "claude-local: $1 needs a model id (claude-local -l lists them)" >&2
-            exit 2
-          fi
-          ANTHROPIC_MODEL="$2"; shift 2 ;;
-        --model=*) ANTHROPIC_MODEL="''${1#--model=}"; shift ;;
-        --no-reserve) RESERVE=0; shift ;;
-        -l|--list) LIST=1; shift ;;
-        --) PASS+=("$@"); break ;;
-        *) PASS+=("$1"); shift ;;
-      esac
-    done
-    set -- "''${PASS[@]}"
-
-    # AUTO MODE IS A SECOND INFERENCE PER COMMAND, on a 60-second clock.
-    # Before every non-read-only Bash command Claude Code asks a classifier
-    # whether to allow it: a ~30k-token system prompt, non-streaming, and
-    # the whole call abandoned at 60s. That prompt is sent with
-    # `cache_control: ephemeral` because the feature assumes a provider-side
-    # prompt cache; llama.cpp only has whatever prefix a slot still holds, so
-    # a cold re-prefill on llama.cpp's larger models runs past the deadline
-    # and the tool is DENIED — fail-closed, worded as the model being
-    # "temporarily unavailable", which reads as transient and is not.
-    #
-    # Decided per model because it is a per-model race, and off unless
-    # `hostParams.aiCoding.claudeAutoModeModels` names it. Matched on
-    # the name this session was STARTED with, so an alias has to be named the
-    # way it is typed.
-    AUTO_OK=""
-    for m in ${lib.concatStringsSep " " claudeAutoModeModels}; do
-      [ "$m" = "$ANTHROPIC_MODEL" ] && AUTO_OK=1
-    done
-
-    # Tell Claude Code the real window for the model it is about to use.
-    # CLAUDE_CODE_AUTO_COMPACT_WINDOW is what auto-compaction measures
-    # against, and the statusline percentage is re-derived from it too.
-    # Unknown ids are left alone rather than guessed at.
-    CTX=""
-    case "$ANTHROPIC_MODEL" in
-${claudeCtxCase}
-    esac
-    # What llama-server is actually started with, kept so -l can show both
-    # numbers: in a wide session the difference between them IS the reserve.
-    SERVED="$CTX"
-    # Compact with room for the REPLY. The window holds prompt plus
-    # generation, so compacting at the full context leaves nowhere to put
-    # the answer — llama.cpp clamps rather than erroring, so the symptom
-    # would be quietly truncated responses near the limit.
-    export CLAUDE_CODE_MAX_OUTPUT_TOKENS=16384
-
-    # HOLD BACK POOL FOR THE OTHER STREAM. The four slots share ONE KV pool
-    # the size of the window, so "the model's window" is the budget for
-    # EVERYTHING live at once, not for the conversation. Declaring all of it
-    # entitles the main loop to eat the whole pool and leaves a background
-    # subagent with nothing — which fails as "Context size has been
-    # exceeded." on both streams, each re-prefilling first.
-    #
-    # Subtracting it from $CTX before both exports is the whole mechanism:
-    # compaction fires earlier and the difference is pool nothing grows into.
-    if [ -n "$CTX" ] && [ "$RESERVE" -gt 0 ]; then
-      if [ "$CTX" -gt $(( RESERVE + 2 * CLAUDE_CODE_MAX_OUTPUT_TOKENS )) ]; then
-        CTX=$(( CTX - RESERVE ))
-      else
-        echo "claude-local: agentReserve ($RESERVE) leaves too little of" >&2
-        echo "  $ANTHROPIC_MODEL's $CTX-token window; not reserving." >&2
-        RESERVE=0
-      fi
-    fi
-
-    # WHERE COMPACTION FIRES, derived like the two numbers above and then
-    # CLAMPED — see hostParams.aiCoding.claudeCompactAt. The derived value is
-    # the declared window minus one output budget, which on a 262144 model is
-    # ~180k: measured as the point where summarization spends its entire
-    # budget on a thinking trace and returns empty content, ending the session
-    # with nothing to compact into.
-    # hostParams.aiCoding.claudeCompactAtModels replaces the ceiling for a
-    # named model; 0 there means unclamped.
-    COMPACT_AT=""
-    COMPACT_PER_MODEL=""
-    if [ -n "$CTX" ]; then
-      COMPACT_AT=$(( CTX - CLAUDE_CODE_MAX_OUTPUT_TOKENS ))
-      COMPACT_CAP=${toString claudeCompactAt}
-      case "$ANTHROPIC_MODEL" in
-${claudeCompactCase}
-      esac
-      if [ "$COMPACT_CAP" -gt 0 ] && [ "$COMPACT_AT" -gt "$COMPACT_CAP" ]; then
-        COMPACT_AT="$COMPACT_CAP"
-      fi
-    fi
-
-    # Deferred from the parse loop, so every number here is the one this
-    # session will actually run with.
-    if [ -n "$LIST" ]; then
-      echo "models served by ${genaiBaseUrl}:"
-      echo "${claudeModelHelp}"
-      echo
-      echo "current: $ANTHROPIC_MODEL   (claude-local -m <id>)"
-      if [ -n "$SERVED" ] && [ "$SERVED" != "$CTX" ]; then
-        echo "window:  $CTX for this conversation"
-        echo "       + $(( SERVED - CTX )) held back for background agents"
-        echo "       = $SERVED the model is served with, shared by everything"
-        echo "         live at once (the server's slots are one pool, not one"
-        echo "         window each)"
-      else
-        echo "window:  $CTX, all of it this conversation's"
-      fi
-      if [ -n "$AUTO_OK" ]; then
-        echo "auto:    available on this model (measured; a check that lands"
-        echo "         while a background agent is replying waits for it)"
-      else
-        echo "auto:    off on this model — the permission classifier is a"
-        echo "         ~30k-token call on a 60s deadline, and this model has"
-        echo "         not been measured to win it"
-        echo "         (hostParams.aiCoding.claudeAutoModeModels)"
-      fi
-      if [ -n "$COMPACT_AT" ]; then
-        echo "compact: at $COMPACT_AT tokens"
-        if [ "$COMPACT_AT" -lt "$(( CTX - CLAUDE_CODE_MAX_OUTPUT_TOKENS ))" ]; then
-          echo "         clamped by hostParams.aiCoding.claudeCompactAt; the"
-          echo "         derived $(( CTX - CLAUDE_CODE_MAX_OUTPUT_TOKENS )) is late enough that"
-          echo "         summarization can spend its whole output budget"
-          echo "         thinking and return nothing, which ends the session"
-        else
-          echo "         derived from the window above, so a shorter model"
-          echo "         compacts sooner rather than overflowing"
-        fi
-        if [ -n "$COMPACT_PER_MODEL" ]; then
-          echo "         (this model's ceiling is set by"
-          echo "         hostParams.aiCoding.claudeCompactAtModels)"
-        fi
-      fi
-      echo
-      echo "      --no-reserve gives the conversation the whole window;"
-      echo "      use it only if this session will not delegate."
-      exit 0
-    fi
-
-    [ -n "$COMPACT_AT" ] && export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$COMPACT_AT"
-    # AND THE WINDOW ITSELF, which is a newer requirement than the line
-    # above. Claude Code gained an unknown-model check that says out loud
-    # that it does not recognise the id and is assuming 200k — true of every
-    # model this wrapper serves, since none of them are Anthropic ids. It
-    # reads CLAUDE_CODE_MAX_CONTEXT_TOKENS as the real window; AUTO_COMPACT_
-    # WINDOW is where compaction fires and does not answer the same
-    # question, so setting only that left the warning standing and the
-    # assumption with it. This one is the window itself and is never clamped;
-    # AUTO_COMPACT_WINDOW is deliberately lower (claudeCompactAt), so read
-    # them as window-and-trigger rather than as two copies of one number.
-    [ -n "$CTX" ] && export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CTX"
-
-    # Pinned together by default — see the comment above this wrapper. Two
-    # GPU models resident at once is what this card cannot do, and
-    # background traffic runs concurrently with the conversation.
-    #
-    # hostParams.aiCoding.claudeBackgroundModel moves ONLY the background
-    # slot, and is only safe pointed at a model that costs no VRAM.
-    # CLAUDE_CODE_SUBAGENT_MODEL stays on the main model regardless:
-    # subagents do real work.
-    BG="${claudeBackgroundModel}"
-    [ -z "$BG" ] && BG="$ANTHROPIC_MODEL"
-    export ANTHROPIC_DEFAULT_HAIKU_MODEL="$BG"
-    export ANTHROPIC_SMALL_FAST_MODEL="$BG"
-    export ANTHROPIC_DEFAULT_SONNET_MODEL="$ANTHROPIC_MODEL"
-    export ANTHROPIC_DEFAULT_OPUS_MODEL="$ANTHROPIC_MODEL"
-    # The fourth alias slot, added after the other three (present in 2.1.289,
-    # where it is the target of automatic model-access fallback). No built-in
-    # agent names it today; left unset, anything that does would send an
-    # Anthropic id the bridge has never heard of.
-    export ANTHROPIC_DEFAULT_FABLE_MODEL="$ANTHROPIC_MODEL"
-    export CLAUDE_CODE_SUBAGENT_MODEL="$ANTHROPIC_MODEL"
-    export CLAUDE_CODE_ATTRIBUTION_HEADER=0
-    export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-
-    # Both decisions above the session, as a settings SOURCE rather than as a
-    # flag: --settings outranks ~/.claude-local/settings.json and is merged
-    # with it, so the rest of that file (allow rules, statusline, theme) is
-    # untouched and only these two keys are ours. A --permission-mode passed
-    # after this still wins for the mode; disableAutoMode is not overridable
-    # by a flag, which is the point of putting it here.
-    PERMS=""
-    [ -n "${claudePermissionMode}" ] && PERMS="\"defaultMode\":\"${claudePermissionMode}\""
-    if [ -z "$AUTO_OK" ]; then
-      [ -n "$PERMS" ] && PERMS="$PERMS,"
-      PERMS="$PERMS\"disableAutoMode\":\"disable\""
-    fi
-    exec ${pkgs.claude-code}/bin/claude \
-      --settings "{\"permissions\":{$PERMS}}" "$@"
-  '';
-
   # Statusline for Claude Code showing 5h/7d rate-limit usage. Built from
   # the claude-statusbar flake input, so `nix flake update` pulls latest.
   claude-statusbar = pkgs.callPackage ../../../pkgs/claude-statusbar {
@@ -538,281 +203,6 @@ ${claudeCompactCase}
       refreshInterval = 1;
     };
   };
-
-  # Hermes AI agent from Nous Research. Uses stdenv.mkDerivation to
-  # pip-install hermes into a venv (bypasses pythonImportsCheck issues
-  # since hermes manages its own dependencies via uv).
-  hermes = pkgs.callPackage ../../../pkgs/hermes { };
-
-  # Hermes CLI wrapper that configures it to use the local genai-server
-  # by default. This provides a hermes command that's pre-configured to
-  # use `genaiApiUrl` (the controller's bridge) as the provider endpoint.
-  hermes-local = pkgs.writeShellScriptBin "hermes-local" ''
-    #!${pkgs.bash}/bin/bash
-    export HERMES_HOME="$HOME/.hermes-local"
-    mkdir -p "$HERMES_HOME"
-    exec ${hermes}/bin/hermes "$@"
-  '';
-
-  # Declaratively manage hermes config for the local genai-server provider.
-  # Similar to opencode's provider below, this sets up hermes to use
-  # the local genai-server (`genaiApiUrl`) as its default provider.
-  # The hermes CLI reads its config from ~/.hermes/config.yaml, so we manage
-  # that file declaratively.
-  hermesConfig = {
-    model = {
-      default = localModel;
-      provider = "local";
-    };
-    providers = {
-      local = {
-        name = "litellm";
-        base_url = genaiApiUrl;
-        api_key = "dummy";
-        discover_models = false;
-        # EVERY WINDOW WRITTEN DOWN, rather than left to hermes to find. With
-        # none declared it probes the endpoint at startup and then falls back
-        # to a 256K default, and asked on 2026-11-17 it got three of four
-        # right and the one that matters wrong: localModel
-        # (qwen38-125b-a6b-q5-1m) resolved to 262144 against a served
-        # 1048576, so compression — which fires at a fraction of the window —
-        # ran a quarter of the way in. `providers.<p>.models.<id>.
-        # context_length` is the override hermes' own startup reads
-        # (agent_init.py -> get_custom_provider_context_length), and it beats
-        # every probe.
-        models = lib.mapAttrs (_: m: { context_length = m.context; }) genaiModels;
-      };
-    };
-    # The stack's tools, from the same gateway claude-local and opencode
-    # read. hermes speaks Streamable HTTP when a server entry carries a `url`
-    # (stdio is `command`/`args`), and the gateway's `GET /mcp` -> 405 does
-    # not trip hermes' content-type preflight — that probe rejects only a 2xx
-    # carrying a definitely-non-MCP type, so `skip_preflight` is not needed
-    # here.
-    #
-    # `timeout` is the PER-TOOL-CALL budget IN SECONDS and defaults to 300.
-    # That is not enough: a generation tool can unload the chat model and
-    # hold the card for longer, which is why the gateway's own ceiling is
-    # 900s. Matched to it, so the two agree on when a call has failed rather
-    # than hermes giving up on one still running.
-    #
-    # THIS IS THE HARNESS THAT GETS AN ALLOWLIST, and the note here used to
-    # say it could not have one: "hermes has no per-tool filter in 0.19.0
-    # (`mcp_servers.<name>.tools` is `{resources, prompts}`, not a name
-    # list)". Those two booleans are real but they are siblings, not the
-    # whole key. The same version reads `tools.include` (a whitelist) and
-    # `tools.exclude`, include winning over exclude, and applies them per
-    # tool before registration — `tools/mcp_tool.py`, `_should_register`.
-    # Exact names only: it is a set membership test, so no globs.
-    #
-    # An allowlist is the shape the other two cannot express, and it is
-    # better here for the reason written at genaiCodingTools: a tool added
-    # to a tool server does not reach a coding session unless somebody adds
-    # it. That also settles the video question this note was originally
-    # about — turning on `mediaTools.chatWorkflows` no longer reaches this
-    # harness, where before there was nothing here to stop it.
-    mcp_servers = {
-      genai = {
-        url = genaiMcpUrl;
-        timeout = 900;
-        connect_timeout = 60;
-        tools.include = genaiCodingTools.keep;
-      };
-    };
-  };
-
-  # ZCode, Z.ai's coding agent, against the genai-server control plane.
-  # Upstream ships its CLI only inside the desktop app, so pkgs/zcode builds
-  # it from the Apache-2.0 source. Everything below was checked against a
-  # stub endpoint that records what ZCode sends (2026-11-17, 0.17.1) — no
-  # GPU — rather than read off its documentation.
-  zcode = pkgs.callPackage ../../../pkgs/zcode { };
-
-  # TWO CONFIG FILES, AND ONLY ONE OF THEM CAN MOVE. The provider file (which
-  # models, which endpoint, each model's window) and everything ZCode
-  # stores — sessions, logs, credentials — follow the ZCODE_* variables the
-  # wrapper sets, so they live in ~/.zcode-local. The RUNTIME file
-  # (~/.zcode/cli/config.json: MCP servers, features) is resolved against
-  # homedir() with no variable to redirect it (adapters/src/config/
-  # file-config.adapter.ts), so the two keys zcode-local needs there are
-  # merged into ZCode's default file. Nothing on these hosts runs a plain
-  # `zcode` — this module does not ship one and nflx-nixcfg defines none —
-  # so there is nothing for that file to be shared with today.
-  zcodeLocalDir = ".zcode-local";
-  zcodeProviderId = "local";
-
-  # THE WINDOW IS THE WHOLE JOB, and ZCode's default is the worst one here:
-  # its catch-all model rule says 1,000,000 tokens, so every model on this
-  # fleet would compact near 966k and overflow long before. Each model gets
-  # its window from the catalog instead — and the window DECLARED is chosen
-  # so ZCode compacts exactly where claude-local does for the same model.
-  #
-  # ZCode compacts at contextWindow - min(maxOutputTokens, 21000) - 13000
-  # (PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS and AUTOCOMPACT_BUFFER_TOKENS,
-  # apps/zcode-cli/packages/core/src/compact/policy.ts) and takes no
-  # threshold of its own. So the point claude-local compacts at is worked
-  # out first — the window less agentReserve (same guard), less its 16384
-  # reply budget, clamped by claudeCompactAt or the model's entry — and the
-  # window declared is that point plus ZCode's margin, never more than the
-  # model is served with. Where the served window is too small for that
-  # (the 96k and 64k models) ZCode compacts earlier than claude-local
-  # rather than overflow. Both options are read despite their names because
-  # what they measure is the MODEL — a shared pool, and a summary that comes
-  # back empty past ~180k on this engine — and ZCode summarises on it too.
-  zcodeContextWindow = id: m:
-    let
-      reserve = if m.context > agentReserve + 2 * 16384 then agentReserve else 0;
-      derived = m.context - reserve - 16384;
-      cap = config.hostParams.aiCoding.claudeCompactAtModels.${id} or claudeCompactAt;
-      compactAt = if cap > 0 && derived > cap then cap else derived;
-    in
-    lib.min m.context (compactAt + lib.min m.output 21000 + 13000);
-
-  # The one fixed level each model is offered at; see reasoningLevel below.
-  zcodeReasoningLevel = m:
-    if lib.elem "thinking" (m.capabilities or [ ]) then "enabled" else "disabled";
-
-  zcodeProviderManaged = {
-    providerId = zcodeProviderId;
-    # THE LEVEL IS NOT OPTIONAL. A default with no options.reasoningLevel
-    # fails ZCode's validation (`reasoning-level-missing`) and it falls back,
-    # silently, to the first model in the list — deepseek4 here, whatever
-    # localModel says. Measured against the stub before this line existed.
-    defaultSelection = {
-      providerId = zcodeProviderId;
-      modelId = localModel;
-      options.reasoningLevel = zcodeReasoningLevel (genaiModels.${localModel} or { });
-    };
-    providerRules = [{
-      providerId = zcodeProviderId;
-      providerName = "Local fleet";
-      config = {
-        group = "standard-personal";
-        access = { type = "api-key"; apiKey = "dummy"; };
-        api = { type = "openai-chat-completions"; baseUrl = genaiApiUrl; };
-        personalModelIds = lib.attrNames genaiModels;
-      };
-    }];
-    modelRules = lib.mapAttrsToList (id: m: {
-      providerId = zcodeProviderId;
-      modelId = id;
-      config = {
-        properties = {
-          contextWindow = zcodeContextWindow id m;
-          inputFormat.supportsImage = lib.elem "vision" (m.capabilities or [ ]);
-        };
-        optionSpecs = {
-          # The built-in rule sends `max_completion_tokens: 128000`, past
-          # the whole window of the smaller models. max_tokens is what
-          # qwen-code and opencode send.
-          maxOutputTokens = { max = m.output; map = "{'max_tokens': maxOutputTokens}"; };
-          # NOTHING ABOUT THINKING IS SENT. The built-in rule for an OpenAI-
-          # compatible endpoint sends four spellings of a thinking switch at
-          # once (`thinking`, `enable_thinking`, `reasoning_effort` — "high"
-          # by default — and `reasoning`), and each model's serve.preset
-          # already decides that for every client on the box. One fixed
-          # level, named for what the model does, and an empty map.
-          reasoningLevel = { values = [ (zcodeReasoningLevel m) ]; map = "{}"; };
-        };
-      };
-    }) genaiModels;
-  };
-
-  # ZCode WRITES this file (a /model switch is saved into it), so it is
-  # merged, not linked: our provider and its model rules are replaced
-  # wholesale, anything else ZCode or a person put there is kept, and a
-  # manual rule for one of our models is dropped because ZCode refuses a
-  # file that has both kinds for one model. The default model is
-  # REASSERTED on every activation, as opencode-local's is: a /model choice
-  # lasts until the next rebuild, and localModel is what this fleet codes
-  # on until then.
-  mergeZcodeProviders = pkgs.writeShellScript "zcode-local-providers-merge" ''
-    set -eu
-    f="$HOME/${zcodeLocalDir}/.zcode/v2/provider_config.json"
-    mkdir -p "$(dirname "$f")"
-    [ -s "$f" ] || echo '{"schemaVersion":1,"config":{}}' > "$f"
-    tmp=$(mktemp)
-    ${pkgs.jq}/bin/jq --argjson m ${lib.escapeShellArg (builtins.toJSON zcodeProviderManaged)} '
-      def theirs: .providerId != $m.providerId;
-      .schemaVersion //= 1
-      | .config.providerConfigRules.providerRules =
-          [(.config.providerConfigRules.providerRules // [])[] | select(theirs)] + $m.providerRules
-      | .config.modelConfigRules.providerModelRules =
-          [(.config.modelConfigRules.providerModelRules // [])[] | select(theirs)] + $m.modelRules
-      | .config.modelConfigRules.manualProviderModelRules =
-          [(.config.modelConfigRules.manualProviderModelRules // [])[] | select(theirs)]
-      | .config.defaultModelSelection = $m.defaultSelection
-    ' "$f" > "$tmp"
-    mv "$tmp" "$f"
-  '';
-
-  zcodeCliManaged = {
-    mcp.servers = lib.mapAttrs (_: path: {
-      type = "http";
-      url = "${genaiMcpUrl}${path}";
-      # The gateway's own ceiling; see hermesConfig.
-      timeoutMs = 900000;
-    }) genaiCodingMcpFamilies;
-    # AUTOMATIC MEMORY OFF, for the reason opencode's title agent and
-    # qwen-code's follow-up suggestions are: after each turn the TUI starts
-    # a background memory-extraction agent (up to five model turns) on the
-    # session's own model, a second live stream on a server whose slots
-    # share one pool — and on Strata, a queue the next turn waits behind.
-    features.memory = false;
-  };
-
-  # `*` so a server added with ZCode's own tools survives.
-  mergeZcodeCli = pkgs.writeShellScript "zcode-local-cli-merge" ''
-    set -eu
-    f="$HOME/.zcode/cli/config.json"
-    mkdir -p "$(dirname "$f")"
-    [ -s "$f" ] || echo '{}' > "$f"
-    tmp=$(mktemp)
-    ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg (builtins.toJSON zcodeCliManaged)} \
-      '. * $managed' "$f" > "$tmp"
-    mv "$tmp" "$f"
-  '';
-
-  # ZCode's counterpart of claudeBuiltinsOffForLocal, and its Workflow:
-  # the session family starts and drives OTHER WHOLE SESSIONS alongside
-  # this one, and ListModels exists to point them at a model ("so another
-  # tool can be pointed at one") — on this box a different model is a swap
-  # that evicts the conversation. TaskOutput describes itself as
-  # DEPRECATED, as Claude Code's does. Agent, SendMessage, TaskStop, Skill
-  # and the todo tools stay, for the reasons written at the Claude list.
-  #
-  # PASSED AS A FLAG, because only the flag REMOVES a tool. The config
-  # file's `permission.disallowedTools` refuses the call but leaves the
-  # schema in every request; `--disallowed-tools` filters the tool list the
-  # model is sent. It is lifted out of argv before subcommand parsing, so it
-  # is safe in front of `zcode-local plugins list` too. Exact names only.
-  # Measured: 68 tools (~25k tokens) -> 19 (~7k) per request.
-  zcodeBuiltinsOffForLocal = [
-    "ListSessions" "ReadSession" "CreateSession" "ForkSession" "SendToSession"
-    "WaitSessions" "InterruptSession" "RenameSession" "ListModels"
-    "TaskOutput"
-  ];
-  zcodeDisallowed = zcodeBuiltinsOffForLocal
-    ++ genaiCodingDropNames (s: t: "mcp__${s}__${t}");
-
-  zcode-local = pkgs.writeShellScriptBin "zcode-local" ''
-    #!${pkgs.bash}/bin/bash
-    base="$HOME/${zcodeLocalDir}"
-    export ZCODE_DATA_BASE_DIR="$base"
-    export ZCODE_STORAGE_DIR="$base/.zcode"
-    export ZCODE_SESSION_DB_PATH="$base/.zcode/cli/db/db.sqlite"
-    export ZCODE_LOG_DIR="$base/.zcode/cli/log"
-    export ZCODE_PERSONAL_PROVIDER_CONFIG_FILE="$base/.zcode/v2/provider_config.json"
-    # The packaged Built-in file, named explicitly. With both provider files
-    # explicit ZCode skips the refresh that would otherwise download a
-    # newer Built-in config from z.ai on every launch.
-    export ZCODE_BUILTIN_PROVIDER_CONFIG_FILE="${zcode}/lib/zcode/apps/zcode-cli/packages/cli/dist/provider/zcode-builtin.json"
-    # Already off unless an OTLP endpoint is set; this says so either way.
-    export ZCODE_MODEL_TELEMETRY_ENABLED=0
-    unset OTEL_EXPORTER_OTLP_ENDPOINT OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-    exec ${zcode}/bin/zcode \
-      ${lib.escapeShellArg "--disallowed-tools=${lib.concatStringsSep "," zcodeDisallowed}"} "$@"
-  '';
 
   # Claude Code reads these only from the mutable ~/.claude/settings.json
   # (no managed/system scope carries them), so declare them by merging the
@@ -834,29 +224,11 @@ ${claudeCompactCase}
       agentPushNotifEnabled = true;
     }));
 
-  # No bug reports to Anthropic, from claude and claude-local alike
-  # (2026-12-06), and no feedback survey. Checked against the 2.1.326 binary:
-  #   feedbackDrafts = "off": the SendFeedback tool, through which the model
-  #     drafts a bug report on its own and queues it for you to send. Read
-  #     from user settings; per the schema, "off disables the tool entirely
-  #     so drafts are never queued" (the default, "notify", shows a notice
-  #     for each draft).
-  #   DISABLE_FEEDBACK_COMMAND: /feedback, also called /bug. The older
-  #     DISABLE_BUG_COMMAND is still read and does the same thing.
-  #   DISABLE_ERROR_REPORTING: automatic crash and error reports. Plain
-  #     `claude` didn't set it until now.
-  #   CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: the occasional "How is Claude
-  #     doing?" session rating. Not a bug report, but it asks you to send
-  #     feedback all the same. Every survey trigger in the binary checks it.
-  # recursiveUpdate, not `//`: claudeAgentSettings has an `env` too.
-  claudeNoBugReports = {
-    feedbackDrafts = "off";
-    env = {
-      DISABLE_FEEDBACK_COMMAND = "1";
-      DISABLE_ERROR_REPORTING = "1";
-      CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY = "1";
-    };
-  };
+  # No bug reports to Anthropic and no feedback survey, from claude and every
+  # claude-<profile> alike (2026-12-06). What each key does, and the binary
+  # it was checked against, is in genai-dev's lib/claude.nix.
+  claudeNoBugReports = genaiDevLib.claude.noBugReports;
+
 
   # Claude Code's own multi-agent features, picked over the third-party
   # managers (2026-11-29). Agent view (`claude --bg`, `claude agents`,
@@ -1023,12 +395,6 @@ ${claudeCompactCase}
   # Claude Code and ZCode, `genai-web_web_search` in opencode).
   genaiCodingMcpFamilies = { genai-web = "/web"; genai-knowledge = "/knowledge"; };
 
-  # genaiCodingTools.drop for every family server, spelled by `name` (server
-  # -> tool -> the harness's own tool name).
-  genaiCodingDropNames = name:
-    lib.concatMap (s: map (t: name s t) genaiCodingTools.drop)
-      (lib.attrNames genaiCodingMcpFamilies);
-
   # Everything claude-local gets that plain `claude` does not, beyond
   # the wrapper's env: the statusline (shared) plus the tool exclusions
   # below.
@@ -1066,138 +432,18 @@ ${claudeCompactCase}
   # 2.1.223 against a stub endpoint). A name matching nothing is not a
   # startup warning — names containing `_` or `*` are exempt from that
   # check — so the drop list's media and memory names cost nothing.
-  # CLAUDE CODE'S OWN TOOLS, CULLED THE SAME WAY AND FOR THE SAME REASON.
-  # The gateway is not where the context goes: of the ~29k tokens of schema
-  # on every turn, 16.7k is built-in and 12.3k is the stack's. `Workflow` by
-  # itself is 5.5k — a fifth of the whole block, and more than the entire
-  # media tool server.
   #
-  # This half is claude-local only. opencode and hermes have their own
-  # built-in sets and neither is expressed this way; the SHARED list is
-  # genaiCodingTools, which is the gateway half.
-  #
-  # WHAT IS CULLED AND WHY — every one of these is a real capability, so the
-  # test applied was "can it work on this box, driven by a 27B", not "is it
-  # good":
-  #   * Workflow (5.5k) — fans out dozens of subagents. There is one
-  #     llama-swap slot behind this endpoint, so they do not run in
-  #     parallel, they queue; and the GPU arbiter is what the queue collides
-  #     with. The most expensive tool here is also the one this box is
-  #     least able to run.
-  #   * Cron x3, ScheduleWakeup (2.3k) — scheduling and /loop pacing. A
-  #     local harness is started by a human at a terminal.
-  #   * EnterWorktree/ExitWorktree (1.7k) — this fleet works in place.
-  #   * ReportFindings (0.6k) — a rendering contract for /code-review only.
-  #   * NotebookEdit (0.4k) — no Jupyter here.
-  #   * TaskOutput (0.4k) — its own description begins "DEPRECATED", and the
-  #     path it used to return now comes back from the tool that started the
-  #     task. The rest of the Task family is NOT culled; see below.
-  #
-  # FOUR ARE DELIBERATELY KEPT, and two of them are kept BECAUSE `Agent` is.
-  # Subagents stay by choice — a second pass costs time this box has and
-  # buys an answer it might not otherwise get — and a kept capability should
-  # not be left half-wired:
-  #   * TaskCreate/Update/List/Get (2.2k) — the todo tracker, and the one
-  #     line here that was culled and then put back deliberately. It is the
-  #     harness remembering the plan instead of the model, which is worth
-  #     more at 27B than at frontier scale: what it buys is a multi-step job
-  #     that survives a compaction. 2.2k against a 96k window is the price
-  #     of the model not losing the thread, and that is a good trade until
-  #     something measures otherwise.
-  #   * SendMessage (0.4k) is the only way to continue a spawned agent with
-  #     its context intact. Culling it leaves `Agent` able to start work and
-  #     unable to follow it up.
-  #   * TaskStop (0.2k) is the off-switch. Agents run in the background by
-  #     default, this is a shared GPU, and a runaway one holding the card is
-  #     exactly the failure the arbiter exists to make rare — the model
-  #     should be able to end its own.
-  #   * Skill (0.5k) — slash commands are how the review and init flows are
-  #     invoked at all.
-  claudeBuiltinsOffForLocal = [
-    "Workflow"
-    "CronCreate" "CronDelete" "CronList" "ScheduleWakeup"
-    "EnterWorktree" "ExitWorktree"
-    "ReportFindings" "NotebookEdit"
-    "TaskOutput"
-  ];
-
-  claudeLocalManagedSettings = builtins.toJSON (lib.recursiveUpdate claudeNoBugReports (claudeTerminalSettings // {
+  # The culled BUILT-IN tools are genai-dev's builtinsOffForSingleSlot (see
+  # lib/claude.nix there for each one and why); the gateway half of the deny
+  # list, genaiCodingTools.drop for each family server, is appended by
+  # genai-dev from the profile's mcpServers.<name>.exclude, so it is spelled
+  # once for every harness. Measured end to end against the stub: 58
+  # tools/~29.0k tokens -> 17 tools/~6.1k, ~23k of window back every turn.
+  claudeLocalManagedSettings = lib.recursiveUpdate claudeNoBugReports (claudeTerminalSettings // {
     inherit (builtins.fromJSON claudeStatusBarSettings) statusLine;
-    # Telemetry, crash reports and update checks off. THE KEYS ARE ENV
-    # VARS, not settings fields — `telemetry`, `error_reporting` and
-    # `allow_update_checks` are not in Claude Code's schema at all. Checked
-    # against the deployed 2.1.223: "error_reporting" and
-    # "allow_update_checks" appear ZERO times in the binary and
-    # "telemetry" appears only as the name of a local log directory, so
-    # writing those three here would produce a settings file that looks
-    # configured and changes nothing. The four below are read.
-    #
-    # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which the wrapper already
-    # exports, is the umbrella over these. They are set explicitly anyway:
-    # an umbrella is one release away from covering less than it did, and
-    # nothing would announce that.
-    env = {
-      DISABLE_TELEMETRY = "1";
-      DISABLE_ERROR_REPORTING = "1";
-      DISABLE_AUTOUPDATER = "1";
-      DO_NOT_TRACK = "1";
-    };
-    # Measured end to end against the stub: 58 tools/~29.0k tokens ->
-    # 17 tools/~6.1k, i.e. ~23k of window handed back on every turn.
-    permissions.deny =
-      [ "WebSearch" ]
-      ++ claudeBuiltinsOffForLocal
-      ++ genaiCodingDropNames (s: t: "mcp__${s}__${t}");
-  }));
-
-  # `*` rather than `+`: `+` replaces a whole top-level object, which would
-  # drop any allow rules Claude Code has written next to our deny list.
-  mergeClaudeLocalSettings = pkgs.writeShellScript "claude-local-settings-merge" ''
-    set -eu
-    settings="$HOME/.claude-local/settings.json"
-    mkdir -p "$HOME/.claude-local"
-    [ -s "$settings" ] || echo '{}' > "$settings"
-    tmp=$(mktemp)
-    ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg claudeLocalManagedSettings} \
-      '. * $managed' "$settings" > "$tmp"
-    mv "$tmp" "$settings"
-  '';
-
-  # The genai stack's tools, over MCP: the web and knowledge families only
-  # (genaiCodingMcpFamilies), one server each. The gateway turns each tool
-  # server's OpenAPI into MCP tools, so a tool added to either family
-  # appears here on the gateway's next refresh with nothing to update on
-  # this side — and one added to media, memory or code does not appear.
-  #
-  # WHY THIS IS MERGED IN RATHER THAN PASSED ON THE COMMAND LINE. Claude
-  # Code reads MCP servers only from its config dir's `.claude.json`;
-  # `settings.json` has no `mcpServers` key (checked on 2.1.223 — a server
-  # declared there is silently ignored). The `--mcp-config` flag does work,
-  # but it is VARIADIC: `claude --mcp-config f "$@"` eats the wrapper's
-  # arguments, and appending it instead breaks every subcommand
-  # (`claude-local mcp list`). So it goes in the file, the same way the
-  # settings above do, and `*` keeps any server added with `claude mcp add`.
-  claudeLocalMcp = builtins.toJSON {
-    mcpServers = lib.mapAttrs (_: path: {
-      type = "http";
-      url = "${genaiMcpUrl}${path}";
-    }) genaiCodingMcpFamilies;
-  };
-
-  # `del(.mcpServers.genai)` FIRST, because `*` only ever adds: the
-  # whole-gateway server this used to declare under that name would
-  # otherwise survive every activation beside the two family servers, and
-  # bring back exactly the tools they exist to leave out.
-  mergeClaudeLocalMcp = pkgs.writeShellScript "claude-local-mcp-merge" ''
-    set -eu
-    cfg="$HOME/.claude-local/.claude.json"
-    mkdir -p "$HOME/.claude-local"
-    [ -s "$cfg" ] || echo '{}' > "$cfg"
-    tmp=$(mktemp)
-    ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg claudeLocalMcp} \
-      'del(.mcpServers.genai) * $managed' "$cfg" > "$tmp"
-    mv "$tmp" "$cfg"
-  '';
+    env = genaiDevLib.claude.noTelemetryEnv;
+    permissions.deny = [ "WebSearch" ] ++ genaiDevLib.claude.builtinsOffForSingleSlot;
+  });
 
   # A managed CLAUDE.md for claude-local, and the one thing it has to say:
   # DELEGATE SYNCHRONOUSLY.
@@ -1275,209 +521,6 @@ ${claudeCompactCase}
     engine kept goes with the process. On a long session that is a minute or more,
     so batch retrieval (`search_documents`) rather than interleaving it.
     Web search does not use them and costs nothing of the kind.
-  '';
-
-  writeClaudeLocalMemory = pkgs.writeShellScript "claude-local-memory" ''
-    set -eu
-    dir="$HOME/.claude-local"
-    mkdir -p "$dir"
-    install -m 644 ${pkgs.writeText claudeLocalMemoryFile claudeLocalMemory} \
-      "$dir/${claudeLocalMemoryFile}"
-    # The import line, added once. CLAUDE.md itself stays the user's file.
-    if [ ! -e "$dir/CLAUDE.md" ] \
-       || ! grep -qF "@${claudeLocalMemoryFile}" "$dir/CLAUDE.md"; then
-      printf '@%s\n' "${claudeLocalMemoryFile}" >> "$dir/CLAUDE.md"
-    fi
-  '';
-
-  # opencode provider for the genai-server control plane, at
-  # `genaiApiUrl`.
-  #
-  # THE PROVIDER IS `local`, not the name of the machine the weights happen
-  # to sit on. It was held at `logistikon` for one turn on the grounds that
-  # the id is half of a model name people type and opencode SAVES, so
-  # renaming it invalidates a selection rather than a comment. That reason
-  # died with the move to a config dir of its own: `opencode-local` reads
-  # ~/.opencode-local, which is new, so there is no saved selection to
-  # invalidate and nothing has ever typed `logistikon/` into it.
-  #
-  # It is also the accurate name now. The bridge addresses each node by its
-  # own suffix (`qwen3-coder-80b-a3b@logistikon-eth`) and the bare names fall through
-  # the fleet, so a provider standing for "the bare names" is standing for
-  # the fleet rather than for one box.
-  #
-  # That is the LiteLLM bridge (`controllerLitellmPort`), whose
-  # context_window_fallbacks silently continue an overflowing session on a
-  # larger-window model — and which now forwards to each NODE's portal by
-  # name, so `<model>@<node>` addresses one machine and the bare name falls
-  # through the fleet. apiKey is required by the AI SDK client but ignored
-  # server-side.
-  #
-  # limit.context MUST match each model's real `-c` in genai-server's
-  # module.nix — opencode otherwise assumes a huge window, blows past the
-  # server's cap mid-session, and the session dies instead of compacting.
-  # limit.output bounds a single response, not the window.
-  #
-  # Per-model `options` are spread raw into the request body (source-
-  # verified in opencode 1.17/1.18 + @ai-sdk/openai-compatible), and they
-  # matter: opencode sends NO temperature for custom models, but it DOES
-  # force top_p=1.0 for any model id containing "qwen36-35b-a3b" — the explicit
-  # options pin vendor sampling and neutralize that. The NUMBERS come from
-  # each catalog entry (`temperature`/`topP`), never from here — a pair
-  # written into this comment goes stale the moment the server retunes an
-  # entry, and this one had said "temp 0.6, precise coding mode" for a while
-  # after the catalog moved to 1.0/0.95. Read the entry, not this sentence.
-  # Deliberately NOT set: small_model (titles already run on the
-  # session's model; pinning one would *create* llama-swap churn),
-  # interleaved (the SDK already round-trips reasoning_content, which
-  # llama.cpp's preserve_thinking consumes), top_k/min_p (server-side
-  # flags; LiteLLM may drop top_k).
-  #
-  # THE DEFAULT MODEL IS NOT DECIDED HERE any more. opencode held `qwen3-coder-80b-a3b`
-  # as the control arm of an A/B against `qwen38-27b-96k` on claude-local — but an
-  # A/B whose result nobody reads is not an experiment, it is two harnesses
-  # disagreeing about what this fleet codes on, and it survived a month past
-  # the point where anyone was comparing. All three now read
-  # hostParams.aiCoding.localModel, which carries the argument for whichever
-  # model is current.
-  #
-  # Claude Code can drive thinking models — the bridge preserves
-  # reasoning_content as of 2026-08-03, which is what made a thinking model
-  # eligible for any of these at all.
-  opencodeConfig = {
-    "$schema" = "https://opencode.ai/config.json";
-    # Binary is nix-managed; opencode must not self-update.
-    autoupdate = false;
-    # Drop old tool outputs before compacting — defers compaction, which
-    # costs a full re-prefill on the local server.
-    compaction.prune = true;
-    # The title agent fires a concurrent request at session start, and a
-    # concurrent request is the expensive kind here. llama-server takes
-    # n_slots = 4 (`-np` is unset) and those slots SHARE one KV pool the
-    # size of the window, so a second live stream does not get a window of
-    # its own — it takes cells out of this one. Cheap case: it evicts the
-    # session's prefix and titles become timestamps. Expensive case: the
-    # two no longer fit and llama.cpp answers 500 "Context size has been
-    # exceeded." after re-prefilling the whole prompt. Measured on
-    # claude-local 2026-08-18; see claudeLocalMemory above.
-    agent.title.disable = true;
-    provider.local = {
-      npm = "@ai-sdk/openai-compatible";
-      name = "Local fleet";
-      options = {
-        baseURL = genaiApiUrl;
-        apiKey = "dummy";
-      };
-      models = lib.mapAttrs (_: m: {
-        name = modelLabel m;
-        limit = { inherit (m) context output; };
-        # Sampling mirrors each model's serve.preset on the box, so picking a
-        # model here cannot silently sample it differently from every other
-        # client talking to the same server.
-        options = { temperature = m.temperature; top_p = m.topP; };
-      }) genaiModels;
-    };
-    # The same tools claude-local and zcode-local get: the gateway's web and
-    # knowledge families, one server each (genaiCodingMcpFamilies). opencode
-    # registers an MCP server's tools as `<server>_<tool>`, so these arrive
-    # as `genai-web_web_search`, `genai-knowledge_search_documents` and so on.
-    #
-    # TIMEOUT IS NOT OPTIONAL HERE. opencode's default for an MCP request is
-    # 5 SECONDS, and a search or a page fetch through the controller can
-    # take longer than that; the gateway's own ceiling is 900s. At the
-    # default the failure looks like a broken tool rather than a clock.
-    mcp = lib.mapAttrs (_: path: {
-      type = "remote";
-      url = "${genaiMcpUrl}${path}";
-      enabled = true;
-      timeout = 900000;
-    }) genaiCodingMcpFamilies;
-    # The SAME LIST claude-local and zcode-local deny, from the same
-    # binding, so the harnesses cannot end up carrying different tool
-    # budgets against the same gateway — today that is the knowledge
-    # writes. Exact names rather than globs: glob POSITIONS were verified
-    # on Claude Code and nothing here has verified opencode's.
-    #
-    # No WebSearch equivalent to deny — opencode has no Anthropic web search
-    # to break. Its own `webfetch` is the counterpart of the one Claude Code
-    # keeps.
-    tools = lib.listToAttrs
-      (genaiCodingDropNames (s: t: lib.nameValuePair "${s}_${t}" false));
-    # UNCONDITIONAL now, where it used to be logistikon-only. That gate was
-    # right while this config was the SHARED one: a default model pointed at
-    # a server the machine may be nowhere near would have hijacked
-    # `opencode` on a laptop that had its own providers set up. In a config
-    # dir of its own there are no other providers to hijack — leaving it
-    # unset would just mean `opencode-local` starts with no model anywhere
-    # but logistikon, which is a broken command rather than a polite one.
-    #
-    # The model itself comes from the same option claude-local and
-    # hermes-local read, so the three cannot disagree about what this fleet
-    # codes on.
-    model = "local/${localModel}";
-  };
-
-  # Qwen Code (Alibaba's gemini-cli fork) against the local genai-server,
-  # declared through its modelProviders catalog (the /model picker). Every
-  # entry pins the LiteLLM bridge as baseUrl and reads the (server-ignored)
-  # key from LOGISTIKON_API_KEY, which settings-level `env` exports at
-  # startup — no secret, no wrapper script needed. The Qwen OAuth free tier
-  # was discontinued 2026-04, so there's no login to protect and the plain
-  # `qwen36-35b-a3b` command can default to the local fleet outright.
-  #
-  # contextWindowSize / max_tokens mirror opencodeConfig above and MUST
-  # likewise match each model's real `-c` in genai-server's module.nix;
-  # samplingParams pin the same vendor sampling (a provider entry's
-  # generationConfig is atomic — unset fields don't inherit, so sampling
-  # and limits both live here). The OpenAI pipeline round-trips
-  # reasoning_content, so the thinking models are safe from qwen-code
-  # (unlike the Anthropic bridge). timeout is generous: a llama-swap model
-  # load plus a 256k prefill can take minutes.
-  #
-  # Followup suggestions are disabled — they fire extra concurrent requests
-  # that compete for the server's shared KV pool (same reason opencode's title
-  # agent is off). fastModel stays unset so side calls run on the session's
-  # model instead of forcing llama-swap churn (tool-use summaries then
-  # no-op). gitCoAuthor off: no AI-attribution trailers, ever.
-  qwenSettings = {
-    general.enableAutoUpdate = false; # binary is nix-managed
-    general.gitCoAuthor = { commit = false; pr = false; };
-    privacy.usageStatisticsEnabled = false;
-    ui.enableFollowupSuggestions = false;
-    security.auth.selectedType = "openai";
-    env.LOGISTIKON_API_KEY = "dummy";
-    modelProviders.openai = map (m: {
-      inherit (m) id name;
-      envKey = "LOGISTIKON_API_KEY";
-      baseUrl = genaiApiUrl;
-      generationConfig = {
-        timeout = 600000;
-        contextWindowSize = m.context;
-        samplingParams = { temperature = m.temperature; top_p = m.top_p; max_tokens = m.output; };
-      };
-    }) (lib.mapAttrsToList (_: m: {
-      inherit (m) id context output temperature;
-      name = modelLabel m;
-      top_p = m.topP;
-    }) genaiModels);
-  };
-
-  # ~/.qwen36-35b-a3b/settings.json must stay mutable (/model and /auth persist the
-  # active selection back into it), so like the Claude settings above the
-  # managed keys are jq-merged in at activation instead of symlinked from
-  # the store. `*` deep-merges objects but replaces arrays, keeping our
-  # modelProviders list authoritative while preserving anything else
-  # qwen-code has written. model.name is only defaulted when absent so a
-  # /model switch survives rebuilds.
-  mergeQwenSettings = pkgs.writeShellScript "qwen-settings-merge" ''
-    set -eu
-    settings="$HOME/.qwen36-35b-a3b/settings.json"
-    mkdir -p "$HOME/.qwen36-35b-a3b"
-    [ -s "$settings" ] || echo '{}' > "$settings"
-    tmp=$(mktemp)
-    ${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg (builtins.toJSON qwenSettings)} \
-      '. * $managed | .model.name //= "qwen3-coder-80b-a3b"' "$settings" > "$tmp"
-    mv "$tmp" "$settings"
   '';
 
   # ~/.claude-logistikon -> ~/.claude-local, and the same for hermes.
@@ -1567,8 +610,72 @@ ${claudeCompactCase}
     }
   '';
 
+
+  ## THE MODEL GATEWAY (genai-dev, Bifrost), hostParams.aiCoding.gateway.
+  ##
+  ## Every cloud provider it can reach is one line here: the provider's
+  ## Bifrost type, the agenix secret holding its key, and which of its
+  ## models (from genai-dev's pinned catalogs, `nix run .#update-catalogs`
+  ## there) the harness pickers show. A provider whose secret is not
+  ## declared on this host is simply left out, so adding the secret to
+  ## nixcfg-secrets is the whole of turning one on. Any model the provider
+  ## serves still works by name (`claude-gw -m openai/<id>`); `pick` is only
+  ## what the pickers list with a known window.
+  gatewayOn = config.hostParams.aiCoding.gateway.enable;
+  gatewayCloud = {
+    anthropic = {
+      type = "anthropic";
+      secret = "anthropic-api-key";
+      pick = [ "claude-opus-5-5" "claude-sonnet-5-5" "claude-haiku-5-5" "claude-fable-5-2" ];
+    };
+    openai = {
+      type = "openai";
+      secret = "openai-api-key";
+      pick = [ "gpt-6.3-astra" "gpt-6.2-sol" ];
+    };
+    gemini = {
+      type = "gemini";
+      secret = "gemini-api-key";
+      pick = [ "gemini-pro-latest" "gemini-flash-latest" ];
+    };
+    # The open-weight models no direct provider here serves.
+    openrouter = {
+      type = "openrouter";
+      secret = "openrouter-api-key";
+      pick = [
+        "deepseek/deepseek-v4-pro" "z-ai/glm-5.4" "moonshotai/kimi-k3.1-pro"
+        "qwen/qwen4-max" "minimax/minimax-m4" "x-ai/grok-4.7"
+      ];
+    };
+  };
+  gatewayCloudOn = lib.filterAttrs (_: p: config.age.secrets ? ${p.secret}) gatewayCloud;
+  gatewayUrl = config.services.genai-dev.gateway.url;
+
+  ## What the gw profile offers: the local fleet as `local/<id>` (with the
+  ## windows and sampling genai-server publishes) and each enabled cloud
+  ## provider's picks as `<provider>/<id>`.
+  gatewayModels =
+    genaiDevLib.catalog.prefix "local" (genaiDevLib.adapters.fromHarnessModels genaiModels)
+    // lib.concatMapAttrs (n: p:
+      genaiDevLib.catalog.prefix n (genaiDevLib.catalog.pick n genaiDevLib.catalogs.${n} p.pick))
+      gatewayCloudOn;
+  gatewayHasClaude = gatewayCloudOn ? anthropic;
+
 in
 {
+  services.genai-dev.gateway = lib.mkIf gatewayOn {
+    enable = true;
+    mode = "solo";
+    providers = lib.mapAttrs (_: p: {
+      inherit (p) type;
+      apiKeyFile = config.age.secrets.${p.secret}.path;
+    }) gatewayCloudOn // {
+      # The fleet, Anthropic requests passed straight through to the bridge,
+      # which has its own handling of thinking blocks for these models.
+      local = { type = "anthropic-compatible"; baseUrl = genaiBaseUrl; };
+    };
+  };
+
   systemd.services.genai-egress-deny = lib.mkIf (egressDenyOn && egressDenyCidrs != [ ]) {
     description = "Refuse genai-server's egress deny sets on this machine";
     wantedBy = [ "multi-user.target" ];
@@ -1620,31 +727,23 @@ in
   # Function form so `lib` is home-manager's extended lib (lib.hm.*).
   home-manager.users.${username} = { lib, ... }: {
     home.packages = [
-      claude-openrouter
-      opencode-openrouter
-      opencode-local
-      claude-local
       claude-statusbar
-      hermes-local
-      zcode-local
-      pkgs.qwen-code
     ]
     # ONLY THE UNSUFFIXED NAMES ARE EVER GATED, and that is the rule rather
     # than a fact about these two. `opencode` and `hermes` collide with
     # nflx-nixcfg's own commands of those names on a work host, so they ship
-    # elsewhere only. Everything above is `<tool>-local` or
-    # `<tool>-openrouter`, which nflx-nixcfg does not use and never has —
-    # checked, not assumed: it defines claude, hermes, codex, genai, pi,
-    # agent-beach, newt and the `*-vanilla` variants, and mentions no
-    # `-local` anywhere.
+    # elsewhere only. Everything genai-dev makes is `<tool>-<profile>`
+    # (`claude-local`, `opencode-openrouter`, ...), which nflx-nixcfg does
+    # not use and never has — checked, not assumed: it defines claude,
+    # hermes, codex, genai, pi, agent-beach, newt and the `*-vanilla`
+    # variants, and mentions no `-local` anywhere.
     #
-    # So the local harnesses are on EVERY host, including the work one, and
+    # So the profile commands are on EVERY host, including the work one, and
     # a future gate here must not reach them. Each also execs its underlying
     # binary by store path rather than off PATH, so `hermes-local` runs OUR
     # hermes on a machine where `hermes` is the corp gateway. That is the
-    # property that makes shipping them everywhere safe, and it is worth
-    # keeping when any of these wrappers is touched.
-    ++ lib.optionals (!userParams.nflxHost) [ pkgs.opencode hermes ]
+    # property that makes shipping them everywhere safe.
+    ++ lib.optionals (!userParams.nflxHost) [ pkgs.opencode ]
     # Must beat base-user's claude-code, which has the same bin/claude.
     ++ lib.optional claudeAuthWrapped (lib.hiPrio claude-auth);
 
@@ -1673,57 +772,152 @@ in
       run ${mergeClaudeSettings}
     '';
 
-    home.activation.claudeLocalSettings = lib.hm.dag.entryAfter [ "aiHarnessDirs" ] ''
-      run ${mergeClaudeLocalSettings}
-    '';
-
-    home.activation.claudeLocalMcp = lib.hm.dag.entryAfter [ "aiHarnessDirs" ] ''
-      run ${mergeClaudeLocalMcp}
-    '';
-
-    home.activation.claudeLocalMemory = lib.hm.dag.entryAfter [ "aiHarnessDirs" ] ''
-      run ${writeClaudeLocalMemory}
-    '';
-
-    home.activation.qwenSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${mergeQwenSettings}
-    '';
-
-    home.activation.zcodeLocalProviders = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${mergeZcodeProviders}
-    '';
-
-    home.activation.zcodeLocalCli = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${mergeZcodeCli}
-    '';
-
-    # The local fleet's provider, in `opencode-local`'s OWN config dir.
+    # THE HARNESSES, through genai-dev. Each profile is an endpoint; each
+    # harness enabled on it is a command and a config dir of its own:
     #
-    # It used to be written to xdg.configFile."opencode/opencode.json" — the
-    # DEFAULT one — on non-Netflix hosts, which is what made `opencode` mean
-    # the local fleet here and the corp proxy at work. Nothing writes the
-    # default's config now, on any host: `opencode` is whatever that machine
-    # says it is, and this fleet has a command of its own everywhere.
-    #
-    # Removing the old entry is enough to clean up after it. It was a
-    # home-manager symlink, so the next activation takes exactly what it put
-    # there and leaves the rest of ~/.config/opencode alone — including any
-    # sessions and auth that were never ours.
-    home.file.".opencode-local/config/opencode/opencode.json" = {
-      text = builtins.toJSON opencodeConfig;
-    };
+    #   local       genai-server's control plane (its LiteLLM bridge): the
+    #               fleet's models from genai-server's lib.harnessModels,
+    #               tuned for one shared GPU slot.
+    #                 claude-local, opencode-local, hermes-local (and plain
+    #                 `hermes` off Netflix), zcode-local, plain `qwen`
+    #   openrouter  OpenRouter, key from the agenix secret.
+    #                 claude-openrouter, opencode-openrouter
+    programs.genai-dev = {
+      enable = true;
+      # After the old-dir migration, for the reason given at aiHarnessDirs.
+      activationAfter = [ "aiHarnessDirs" ];
 
-    # Default config for the plain `hermes` command (reads ~/.hermes/config.yaml).
-    # Non-Netflix hosts only: on Netflix, nflx-nixcfg owns `hermes` and writes
-    # ~/.hermes/config.yaml itself, so we must not also manage it here.
-    home.file.".hermes/config.yaml" = lib.mkIf (!userParams.nflxHost) {
-      text = lib.generators.toYAML { } hermesConfig;
-    };
+      profiles.local = {
+        label = "Local fleet";
+        # THE PROVIDER IS `local`, not the name of the machine the weights
+        # sit on: the bridge addresses each node by its own suffix
+        # (`<model>@<node>`) and the bare names fall through the fleet.
+        providerId = "local";
+        endpoint = {
+          openai = genaiApiUrl;
+          anthropic = genaiBaseUrl;
+        };
+        # Required by every client, checked by nothing on the bridge.
+        apiKey = "dummy";
+        models = genaiDevLib.adapters.fromHarnessModels genaiModels;
+        defaultModel = localModel;
+        # The gateway's web and knowledge families, one server each, minus
+        # the knowledge writes (genaiCodingTools.drop).
+        mcpServers = lib.mapAttrs (_: path: {
+          url = "${genaiMcpUrl}${path}";
+          exclude = genaiCodingTools.drop;
+        }) genaiCodingMcpFamilies;
+        tuning = {
+          singleSlot = true;
+          inherit agentReserve;
+          maxOutputTokens = 16384;
+          compactAt = claudeCompactAt;
+          compactAtModels = config.hostParams.aiCoding.claudeCompactAtModels;
+          autoModeModels = claudeAutoModeModels;
+          permissionMode = if claudePermissionMode == "" then null else claudePermissionMode;
+          backgroundModel = if claudeBackgroundModel == "" then null else claudeBackgroundModel;
+        };
+        hints = {
+          autoModeModels = "hostParams.aiCoding.claudeAutoModeModels";
+          compactAt = "hostParams.aiCoding.claudeCompactAt";
+          compactAtModels = "hostParams.aiCoding.claudeCompactAtModels";
+        };
+      };
 
-    # Separate config for hermes-local wrapper (isolated config dir).
-    home.file.".hermes-local/config.yaml" = {
-      text = lib.generators.toYAML { } hermesConfig;
-    };
+      profiles.openrouter = {
+        label = "OpenRouter";
+        endpoint = {
+          openai = "https://openrouter.ai/api/v1";
+          anthropic = "https://openrouter.ai/api";
+        };
+        apiKeyFile = apiKeyFile;
+        defaultModel = orCfg.model;
+      };
 
+      harnesses.claude-code.profiles = {
+        local = {
+          settings = claudeLocalManagedSettings;
+          # The whole-gateway server this used to declare under `genai`
+          # would otherwise survive every activation beside the two family
+          # servers, and bring back exactly the tools they leave out.
+          removeMcpServers = [ "genai" ];
+          memory = { name = claudeLocalMemoryFile; text = claudeLocalMemory; };
+        };
+        # OpenRouter's Anthropic endpoint wants x-api-key.
+        openrouter.authVar = "ANTHROPIC_API_KEY";
+        gw = lib.mkIf gatewayOn {
+          gateway = true;
+          roles = lib.optionalAttrs gatewayHasClaude {
+            opus = "anthropic/claude-opus-5-5";
+            sonnet = "anthropic/claude-sonnet-5-5";
+            haiku = "anthropic/claude-haiku-5-5";
+          };
+        };
+      };
+
+      harnesses.opencode.profiles = {
+        local = { };
+        # opencode's builtin openrouter provider reads OPENROUTER_API_KEY, so
+        # no config is written and no in-app key entry is needed.
+        openrouter = {
+          builtinProvider = "openrouter";
+          keyEnv = "OPENROUTER_API_KEY";
+        };
+        gw = lib.mkIf gatewayOn { };
+      };
+
+      harnesses.hermes = {
+        # Plain `hermes` with the same config, off Netflix only: there
+        # nflx-nixcfg owns `hermes` and writes ~/.hermes/config.yaml itself.
+        plainProfile = if userParams.nflxHost then null else "local";
+        profiles.local = {
+          providerName = "litellm";
+          # THIS IS THE HARNESS THAT GETS AN ALLOWLIST: hermes reads
+          # `tools.include` per MCP server (tools/mcp_tool.py,
+          # _should_register), so it takes the WHOLE gateway and keeps only
+          # what genaiCodingTools.keep names. A tool added to a tool server
+          # does not reach it unless somebody adds it here.
+          mcpServers.genai = {
+            url = genaiMcpUrl;
+            include = genaiCodingTools.keep;
+          };
+        };
+        profiles.gw = lib.mkIf gatewayOn {
+          mcpServers.genai = {
+            url = genaiMcpUrl;
+            include = genaiCodingTools.keep;
+          };
+        };
+      };
+
+      # The gateway profile: every model the gateway reaches, from any of
+      # these harnesses. Claude Code's opus/sonnet/haiku slots go to Claude
+      # through the gateway when the Anthropic key is there, and otherwise
+      # follow the session's model.
+      profiles.gw = lib.mkIf gatewayOn {
+        label = "Gateway";
+        providerId = "gw";
+        endpoint = {
+          openai = "${gatewayUrl}/v1";
+          anthropic = "${gatewayUrl}/anthropic";
+        };
+        # Solo mode: loopback, no key checked. Clients still want one.
+        apiKey = "dummy";
+        models = gatewayModels;
+        defaultModel = if gatewayHasClaude then "anthropic/claude-sonnet-5-5" else "local/${localModel}";
+        # The same genai tool families as the local profile.
+        mcpServers = lib.mapAttrs (_: path: {
+          url = "${genaiMcpUrl}${path}";
+          exclude = genaiCodingTools.drop;
+        }) genaiCodingMcpFamilies;
+      };
+
+      harnesses.zcode.profiles.local = { };
+
+      harnesses.qwen-code = {
+        enable = true;
+        profile = "local";
+      };
+    };
   };
 }
