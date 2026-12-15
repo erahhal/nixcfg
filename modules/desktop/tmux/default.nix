@@ -235,18 +235,22 @@ let
     # - Remote vim (SSH/et): title contains edge markers (~L, ~R, ~T, ~B) - fallthrough if at edge
     #
     # Rule: send the key to the pane if its command matches /vim/i, or if its
-    # title matches /vim/i without this direction's edge marker; otherwise
-    # move to the neighbouring pane. Evaluated with tmux formats (if -F), so a
+    # title is nvim's (nixvim-config sets 'titlestring' to "nvim <file> <edge
+    # markers>") without this direction's edge marker; otherwise move to the
+    # neighbouring pane. The title test is anchored: matching /vim/i anywhere
+    # in the title also caught Claude Code sessions named after nixvim and
+    # shells whose title shows a path like ~/Code/nixvim-config, and swallowed
+    # C-h/j/k/l there. Evaluated with tmux formats (if -F), so a
     # keypress forks nothing. The previous run-shell version spawned sh, two
     # `tmux display-message` clients, grep and a third tmux client per press
     # (~20 ms at full clock, ~60 ms with the CPU capped), and pasted the pane
     # title unquoted into a shell command.
-    bind -n C-h if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~L,#{pane_title}}}}}' { send-keys C-h } { select-pane -L }
-    bind -n C-j if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~B,#{pane_title}}}}}' { send-keys C-j } { select-pane -D }
-    bind -n C-k if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~T,#{pane_title}}}}}' { send-keys C-k } { select-pane -U }
-    bind -n C-l if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/ri:vim,#{pane_title}},#{!:#{m/r:~R,#{pane_title}}}}}' { send-keys C-l } { select-pane -R }
+    bind -n C-h if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/r:^nvim ,#{pane_title}},#{!:#{m/r:~L,#{pane_title}}}}}' { send-keys C-h } { select-pane -L }
+    bind -n C-j if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/r:^nvim ,#{pane_title}},#{!:#{m/r:~B,#{pane_title}}}}}' { send-keys C-j } { select-pane -D }
+    bind -n C-k if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/r:^nvim ,#{pane_title}},#{!:#{m/r:~T,#{pane_title}}}}}' { send-keys C-k } { select-pane -U }
+    bind -n C-l if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{&&:#{m/r:^nvim ,#{pane_title}},#{!:#{m/r:~R,#{pane_title}}}}}' { send-keys C-l } { select-pane -R }
     # C-\ switches to last pane (vim panes get the key instead)
-    bind -n 'C-\' if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{m/ri:vim,#{pane_title}}}' { send-keys 'C-\' } { select-pane -l }
+    bind -n 'C-\' if -F '#{||:#{m/ri:vim,#{pane_current_command}},#{m/r:^nvim ,#{pane_title}}}' { send-keys 'C-\' } { select-pane -l }
 
     set -g extended-keys on
     set -g extended-keys-format csi-u
