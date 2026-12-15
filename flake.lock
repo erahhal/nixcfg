@@ -1981,11 +1981,11 @@
         "nixvim": "nixvim"
       },
       "locked": {
-        "lastModified": 1797294966,
-        "narHash": "sha256-M9W0D+owjaEo8/HQSMgjeDZuOo5f6UYOV01qWvy0QNc=",
+        "lastModified": 1797296149,
+        "narHash": "sha256-mR9YiREsv3a1SXdJJgpko96iD5cPcBmigs5+up8CLKw=",
         "ref": "refs/heads/main",
-        "rev": "c9bfb6d8207989bd83dca638c14071b5970fb4a1",
-        "revCount": 54,
+        "rev": "5f17551c872eb95fc96e0f1aff41483215998ba7",
+        "revCount": 55,
         "type": "git",
         "url": "https://git.homefree.host/homefree/nixvim-config"
       },
