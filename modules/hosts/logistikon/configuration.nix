@@ -592,6 +592,51 @@
     url = "http://10.0.0.1:8898";
     path = /mnt/genai-archive;
   };
+  ## The open-weight frontier, kept as the vendors released it: the top
+  ## three open-weight models on Artificial Analysis' Intelligence Index as
+  ## of 2026-12-16 (47, 41, 38; the best closed model was at 65). None of
+  ## them runs on this box. They are a backup against a repo disappearing,
+  ## and a start for bigger hardware: originals rather than GGUFs because a
+  ## GGUF can always be made from these, and Kimi's only near-lossless GGUF
+  ## was converted on a fork before llama.cpp merged support.
+  ##
+  ## Here rather than in genai-server-private, which says model choices are
+  ## not host-specific: these are, because `cold` only means something
+  ## against THIS host's archive, and 2.7TB is not a default any other host
+  ## should inherit. Cold because the local disk cannot hold them (1.1TB
+  ## free on 2026-12-16); the store gets a symlink per repo.
+  ##
+  ## Filled on the router itself on 2026-12-16 (wired, local disk; verified,
+  ## complete), so the first genai-repos-prefetch here finds the recorded
+  ## listings and only links them.
+  services.genai-server.hfRepos = {
+    kimi-k3_1-pro = {
+      repo = "moonshotai/Kimi-K3.1-Pro";
+      rev = "80aff651e9b2d2f5b9f70f92a0a7a77054418e16";
+      tier = "cold";
+      title = "Kimi K3.1 Pro";
+      notes = "2.8T total / 104B active MoE, text + image, MXFP4 experts. "
+        + "1.56TB. llama.cpp arch kimi-k31 from b12180, vision from b12259. "
+        + "Custom licence (kimi-k3.1-pro).";
+    };
+    deepseek-v4_1-flash-1214 = {
+      repo = "deepseek-ai/DeepSeek-V4.1-Flash-1214";
+      rev = "1589ebaad349c28fa53ee02584ff0b48c1728522";
+      tier = "cold";
+      title = "DeepSeek V4.1 Flash (1214)";
+      notes = "748B: a 552B MoE backbone (~16B active) plus a 196B Engram "
+        + "n-gram table that can stay on SSD. FP8 with FP4 experts, 510GB. "
+        + "llama.cpp arch deepseek41 (in b12110). MIT.";
+    };
+    ergo = {
+      repo = "Amazon-FMR/Ergo";
+      rev = "6c3135eb42c8ef2ae46eb693e1a503f57432ff26";
+      tier = "cold";
+      title = "Amazon Ergo";
+      notes = "1.1T total / 55B active MoE, MXFP4, 626GB. llama.cpp arch "
+        + "ergo from b12938. Amazon Ergo open-weight licence.";
+    };
+  };
   ## Hugging Face read token (shared agenix secret): unlocks the
   ## license-gated SAM 3 weights (segment-server / smart_edit). The
   ## token's account must have accepted the license at
