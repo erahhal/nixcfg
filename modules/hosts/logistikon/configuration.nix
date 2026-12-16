@@ -636,6 +636,46 @@
       notes = "1.1T total / 55B active MoE, MXFP4, 626GB. llama.cpp arch "
         + "ergo from b12938. Amazon Ergo open-weight licence.";
     };
+
+    ## And the best two that would RUN on two DGX Sparks (2x128GB unified,
+    ## ~235GB usable): the highest-ranked open models whose vendor release
+    ## fits with room left for context. Ranked by the same index on
+    ## 2026-12-16 (ties broken by its class rank). Inkling 2 Small (31,
+    ## 393GB), Ling 3.2 Flash (33, 574GB) and MiniMax-M3.1-Flash (29,
+    ## 252GB, no room for context) score higher or as high and do not fit.
+    ernie-5_5-flash-preview = {
+      repo = "baidu/ERNIE-5.5-Flash-Preview";
+      rev = "32b76b6af10728554292bfc0f53e5dbb827109b4";
+      tier = "cold";
+      title = "ERNIE 5.5 Flash Preview";
+      notes = "Index 31. 280B total / 14B active MoE, 165GB as released, "
+        + "1M context. Fits two DGX Sparks as-is with ~70GB for context. "
+        + "A preview: Baidu may replace it. Apache-2.0.";
+    };
+    qwen3_8-flash-next-fp8 = {
+      repo = "Qwen/Qwen3.8-Flash-Next-FP8";
+      rev = "7fb48d708ca6cd8eeed8f4db0433be18af96984f";
+      tier = "cold";
+      title = "Qwen3.8-Flash-Next (FP8)";
+      notes = "Index 28, ranked just above GLM-5.3-Flash. 176B total / 6B "
+        + "active, Qwen's own FP8 release, 185GB, 256k context; fits two "
+        + "DGX Sparks. The BF16 original is 360GB and would not. The same "
+        + "model this box serves as GGUFs. Qwen Community Licence 1.0.";
+    };
+    ## A third, tied with Qwen at 28 but ahead on agentic work
+    ## (Terminal-Bench 4.1 32.8% vs 24.2%, fewer hallucinations, 1M context).
+    ## NVIDIA's NVFP4 build because Z.ai's FP8 release is 328GB. The full
+    ## GLM-5.3 (753B, 32, deprecated on the index) fits two Sparks only as
+    ## a 1-bit GGUF, and is not kept.
+    glm-5_3-flash-nvfp4 = {
+      repo = "nvidia/GLM-5.3-Flash-NVFP4";
+      rev = "1d00738646cbb0c6d0a9eb403dac5f366f1473a7";
+      tier = "cold";
+      title = "GLM-5.3-Flash (NVFP4)";
+      notes = "Index 28 (Max). 320B total / 18B active, NVIDIA Model "
+        + "Optimizer NVFP4 of zai-org/GLM-5.3-Flash, 204GB, 1M context; "
+        + "fits two DGX Sparks. MIT.";
+    };
   };
   ## Hugging Face read token (shared agenix secret): unlocks the
   ## license-gated SAM 3 weights (segment-server / smart_edit). The
