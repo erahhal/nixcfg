@@ -619,6 +619,11 @@
   ## box, or the avatar surface.
   services.genai-server.avatar.enable = true;
   services.genai-server.backends.voice = "http://10.0.0.1:8901";
+  ## Wake-word training for the Studio's Wake word tab (the router's Studio
+  ## reaches it here through backends.wakeWord). On the CPU, never the card;
+  ## about 260 GB under /var/lib/genai-wakeword, which
+  ## genai-wakeword-prepare fills after the rebuild.
+  services.genai-server.wakeWord.enable = true;
   ## Its conversations are answered by the abliterated `voice`, served here
   ## on the CPU (zero VRAM, so it never competes with the face for the
   ## card); the router's voice service reaches it through its portal.

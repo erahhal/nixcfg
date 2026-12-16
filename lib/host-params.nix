@@ -745,7 +745,7 @@
     aiCoding = {
       localModel = lib.mkOption {
         type = lib.types.str;
-        default = "qwen38-125b-a6b-q5-uc-1m";
+        default = "qwen38-125b-a6b-q5-uc-512k";
         example = "qwen38-27b-224k";
         description = ''
           The model every `*-local` harness reaches for when none is given:
@@ -770,6 +770,17 @@
           configuration.nix until 2026-08-04, which meant the laptops kept
           quietly getting the old value while the box that needed the setting
           least was the only one with it.
+
+          `qwen38-125b-a6b-q5-uc-512k` SINCE 2026-12-15: the entry below at
+          half the window, YaRN 2 and 524288 positions, for ~6GiB less pinned
+          RAM. Strata pins the whole window's K/V at load whatever the
+          conversation uses, and on 2026-12-14 the box ran out of RAM again
+          (oomd killing tmux panes) under the 1M entry through four hours in
+          which the conversation never passed 250k tokens. Of 11 claude-local
+          sessions from 12-01 to 12-14 one passed 250k (919k, on 12-08). It
+          compacts at ~500k; a prompt past 524288 from another client goes on
+          to the 1M entry. NOT YET LOADED: the RAM saving is predicted from
+          two other windows' start-up logs.
 
           `qwen38-125b-a6b-q5-uc-1m` SINCE 2026-12-01: the entry below with
           huihui-ai's v2 abliteration, i.e. `-q5-uc`'s file with `-q5-1m`'s
@@ -921,7 +932,10 @@
       };
       claudeCompactAtModels = lib.mkOption {
         type = lib.types.attrsOf lib.types.ints.unsigned;
-        default = { qwen38-125b-a6b-q5-1m = 0; qwen38-125b-a6b-q5-uc-1m = 0; };
+        default = {
+          qwen38-125b-a6b-q5-1m = 0; qwen38-125b-a6b-q5-uc-1m = 0;
+          qwen38-125b-a6b-q5-uc-512k = 0;
+        };
         example = { qwen38-125b-a6b-q5-1m = 524288; };
         description = ''
           Per-model replacements for `claudeCompactAt`, keyed by the name a
@@ -944,6 +958,9 @@
           `qwen38-125b-a6b-q5-uc-1m = 0` SINCE 2026-12-01, the same trial on
           the same window: it took `localModel` from `-q5-1m`, and without
           its own entry here it would have gone back to compacting at 143360.
+
+          `qwen38-125b-a6b-q5-uc-512k = 0` SINCE 2026-12-15, for the same
+          reason when it took `localModel`: unclamped it compacts at ~500k.
         '';
       };
       claudeBackgroundModel = lib.mkOption {
