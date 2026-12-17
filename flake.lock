@@ -790,11 +790,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797395057,
-        "narHash": "sha256-vOrhkOWwSCtAUGGJWikcoHCvHifYNbJ1wiMFknE5UfM=",
+        "lastModified": 1797490834,
+        "narHash": "sha256-kMP1I8Eojz7yPZjfzP/sDrmmWrpe/Em/4TKmVIEwlCY=",
         "ref": "main",
-        "rev": "f0705181ab0a2c986d1ced4e2ce2cf7b91b844cd",
-        "revCount": 19,
+        "rev": "86006c5b2d30216574ee9c9ed79123a985f28f12",
+        "revCount": 22,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/homefree/genai-dev.git"
       },
@@ -809,11 +809,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1797446686,
-        "narHash": "sha256-D3O5p6bRfsWrXPu+JVfs/+7M5j3fHSVe0QShTmzsMH8=",
+        "lastModified": 1797496704,
+        "narHash": "sha256-cYvMJSTYubWn6pIibesJzkpx0HSeCzh56UT/rrefcp4=",
         "ref": "main",
-        "rev": "12c5bf01ec21a66fb784bb5cc72cdda1b243ba4e",
-        "revCount": 657,
+        "rev": "80cb916d877389a57532fb1b8df71110af9f2028",
+        "revCount": 660,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/homefree/genai-server.git"
       },
