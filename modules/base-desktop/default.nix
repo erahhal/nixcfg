@@ -366,12 +366,12 @@ in
         "x-www-browser"                                                                 = [ "io.github.alyraffauf.Switchyard.desktop" ];
         "x-scheme-handler/webcal"                                                       = [ "io.github.alyraffauf.Switchyard.desktop" ];
 
-        "image/png"                                                                     = [ "vimiv.desktop" ];
-        "image/jpg"                                                                     = [ "vimiv.desktop" ];
-        "image/jpeg"                                                                    = [ "vimiv.desktop" ];
-        "image/tiff"                                                                    = [ "vimiv.desktop" ];
-        "image/webp"                                                                    = [ "vimiv.desktop" ];
-        "image/gif"                                                                     = [ "vimiv.desktop" ];
+        "image/png"                                                                     = [ "swayimg.desktop" ];
+        "image/jpg"                                                                     = [ "swayimg.desktop" ];
+        "image/jpeg"                                                                    = [ "swayimg.desktop" ];
+        "image/tiff"                                                                    = [ "swayimg.desktop" ];
+        "image/webp"                                                                    = [ "swayimg.desktop" ];
+        "image/gif"                                                                     = [ "swayimg.desktop" ];
 
         "video/x-flv"                                                                   = [ "mpv.desktop" ];
         "video/mp4"                                                                     = [ "mpv.desktop" ];
@@ -638,6 +638,7 @@ in
         stellarium
         telegram-desktop
         vesktop
+        swayimg # image viewer; config ported from vimiv's keys in ./swayimg.lua
         vimiv-qt
         waydroid
         karere
@@ -806,6 +807,11 @@ in
       # Rotate video
       r cycle_values video-rotate 90 180 270 0
     '';
+
+    xdg.configFile."swayimg/init.lua".text = ''
+      WL_COPY = "${pkgs.wl-clipboard}/bin/wl-copy"
+      GIO = "${pkgs.glib.bin}/bin/gio"
+    '' + builtins.readFile ./swayimg.lua;
 
     xdg.configFile."vimiv/vimiv.conf".text = ''
       [GENERAL]
