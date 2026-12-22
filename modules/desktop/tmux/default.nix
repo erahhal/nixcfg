@@ -171,6 +171,12 @@ let
     set -g @continuum-restore 'on'
     set -g @continuum-save-interval '5' # minutes
     run-shell ${pkgs.tmuxPlugins.continuum}/share/tmux-plugins/continuum/continuum.tmux
+    ## Continuum autosaves from a #() job it puts in status-right, which
+    ## gpakosz's theme then overwrites. gpakosz re-applies `#!important` lines
+    ## after theming, so this puts the job back. Continuum sets the timestamp
+    ## only if this was the sole tmux server at startup; testing it keeps a second
+    ## server from saving over this one's sessions.
+    set -ga status-right '#{?@continuum-save-last-timestamp,#(${pkgs.tmuxPlugins.continuum}/share/tmux-plugins/continuum/scripts/continuum_save.sh),}' #!important
 
     ## Set terminal colors to support RGB truecolor
     set -as terminal-features ',${term}:RGB'

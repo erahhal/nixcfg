@@ -7,6 +7,10 @@ let
     "async"
     "actimeo=60"
     "nocto"
+    # Give up quickly when the NAS is unreachable (off the home LAN with no VPN
+    # route). Anything touching the automount blocks until the mount fails; at
+    # the default 90s, tmux restoring a pane in /mnt/storage froze at boot.
+    "x-systemd.mount-timeout=5s"
   ];
 in {
   imports = [ ../../system/write-cache ];
