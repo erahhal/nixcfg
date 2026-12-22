@@ -15,7 +15,7 @@ stdenv.mkDerivation rec {
   phases = [ "unpackPhase" "patchPhase" "installPhase" ];
 
   patches = [
-    ./spacer-update.patch
+    ./theme-colors-token.patch
   ];
 
   # Hooks allow overlays/overrides to modify things pre and post install

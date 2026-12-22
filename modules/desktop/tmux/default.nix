@@ -6,6 +6,30 @@ let
   # Powerline rounded glyphs for tmux pill-shaped tabs
   plRoundLeft = builtins.fromJSON ''"\\uE0B6"'';   #
   plRoundRight = builtins.fromJSON ''"\\uE0B4"'';   #
+  # Follows the light-mode specialisation, like the Stylix palette itself.
+  isDark = config.stylix.polarity or "dark" == "dark";
+  # Tokyo Night Light's base03/base04 are too faint for text on its base00.
+  inactiveTabColour = if isDark then colors.base04 else colors.base06;
+  sessionNameColour = if isDark then colors.base03 else colors.base05;
+  currentTabTextColour = if isDark then colors.base00 else "ffffff";
+
+  batteryTextColour = if isDark then colors.base05 else colors.base06;
+
+  # Battery bar colours from empty to full; the light ones are dark enough to
+  # see on a light background.
+  batteryColours = map (c: "colour${toString c}") (
+    if isDark
+    then [ 196 202 208 214 220 226 190 154 118 82 46 ]
+    else [ 124 124 130 130 94 94 58 58 28 28 22 ]
+  );
+  tmux-battery-status = pkgs.writeShellApplication {
+    name = "tmux-battery-status";
+    runtimeInputs = [ pkgs.glib ];
+    text = builtins.readFile ./battery-status.sh;
+  };
+  batteryMeter = length:
+    "#(${tmux-battery-status}/bin/tmux-battery-status ${toString length} ${batteryTextColour} ${toString batteryColours})";
+
   windowIcon = builtins.fromJSON ''"\\uF2D0"'';     # Nerd Font window icon
 
   # gpakosz tmux theme colors driven by Stylix base16 palette
@@ -30,8 +54,7 @@ let
   '';
   # gpakosz theme variables — gpakosz _apply_theme() reads these shell variables and
   # generates tmux settings. Direct `set -g` commands get OVERRIDDEN by gpakosz.
-  # The window pill shape works because: left_separator_main is empty (default),
-  # and window_status_current_format contains the full format with  and  chars.
+  # `#!important` lines are the exception: gpakosz re-applies them after theming.
   theme-status = lib.optionalString hasColors ''
     # Message
     tmux_conf_theme_message_fg="#${colors.base0A}"
@@ -49,21 +72,34 @@ let
     tmux_conf_theme_status_bg="#${colors.base00}"
 
     # Status left: icon, session name, session-attached pill
-    tmux_conf_theme_status_left="#[fg=#${colors.base00},bg=#${colors.base00}] #[fg=#${colors.base0D},bg=#${colors.base00}] ${windowIcon} #[fg=#${colors.base03},bg=#${colors.base00}] #S #[fg=#${colors.base0B},bg=#${colors.base00}]${plRoundLeft}#[fg=#${colors.base00},bg=#${colors.base0B},bold]#{session_attached}#[fg=#${colors.base0B},bg=#${colors.base00}]${plRoundRight} "
+    tmux_conf_theme_status_left="#[fg=#${colors.base00},bg=#${colors.base00}] #[fg=#${colors.base0D},bg=#${colors.base00}] ${windowIcon} #[fg=#${sessionNameColour},bg=#${colors.base00}] #S #[fg=#${colors.base0B},bg=#${colors.base00}]${plRoundLeft}#[fg=#${colors.base00},bg=#${colors.base0B},bold]#{session_attached}#[fg=#${colors.base0B},bg=#${colors.base00}]${plRoundRight} "
     tmux_conf_theme_status_left_length="100"
+
+    # Battery meter, shorter on narrow terminals. An option of its own because
+    # gpakosz splits status_right on commas.
+    set -g @battery_meter "#{?#{e|>=:#{client_width},160},${batteryMeter 12},#{?#{e|>=:#{client_width},120},${batteryMeter 8},${batteryMeter 4}}}"
 
     # Status right: battery, time, date, username pill, hostname pill
     tmux_conf_theme_status_right_fg="#${colors.base05}"
     tmux_conf_theme_status_right_bg="#${colors.base00}"
-    tmux_conf_theme_status_right=" #{prefix}#{mouse}#{pairing}#{synchronized}#{?battery_status,#{battery_status},}#{?battery_bar, #{battery_bar},}#{?battery_percentage, #{battery_percentage},} , %R , %d %b | #[fg=#${colors.base00},bg=#${colors.base0B},bold] #{username} #[bg=#${colors.base08}]#{root}#[fg=#${colors.base00},bg=#${colors.base0D},bold] #{hostname} "
+    tmux_conf_theme_status_right=" #{prefix}#{mouse}#{pairing}#{synchronized}#{E:@battery_meter} , %R , %d %b | #[fg=#${colors.base00},bg=#${colors.base0B},bold] #{username} #[bg=#${colors.base08}]#{root}#[fg=#${colors.base00},bg=#${colors.base0D},bold] #{hostname} "
 
-    # Window status — current window as rounded pill using  (U+E0B6) and  (U+E0B4)
-    tmux_conf_theme_window_status_fg="#${colors.base04}"
+    # Window status: colours. Attributes and the last/bell/activity colours
+    # come from gpakosz's window-status-*-style options.
+    tmux_conf_theme_window_status_fg="#${inactiveTabColour}"
     tmux_conf_theme_window_status_bg="#${colors.base00}"
-    tmux_conf_theme_window_status_current_fg="#${colors.base00}"
+    tmux_conf_theme_window_status_current_fg="#${currentTabTextColour}"
     tmux_conf_theme_window_status_current_bg="#${colors.base0D}"
     tmux_conf_theme_window_status_current_attr="bold"
-    tmux_conf_theme_window_status_current_format="#[fg=#${colors.base0D},bg=#${colors.base00}]${plRoundLeft}#[fg=#${colors.base00},bg=#${colors.base0D},bold]#I:#W#[fg=#${colors.base0D},bg=#${colors.base01}]${plRoundRight}"
+
+    # Window status: text. Every tab is its name plus one column either side,
+    # whatever its state, so switching never shifts the others. The current one
+    # is a pill whose rounded ends fill those columns; elsewhere the right one
+    # shows ! for a bell or Z for a zoomed pane. gpakosz's own formats pad only
+    # some states.
+    set -g window-status-separator "" #!important
+    set -g window-status-format "#[nounderscore] #{?window_activity_flag,#[underscore],}#I #W#[nounderscore]#{?window_bell_flag,!,#{?window_zoomed_flag,Z, }}" #!important
+    set -g window-status-current-format "#[fg=#${colors.base0D},bg=#${colors.base00}]${plRoundLeft}#[fg=#${currentTabTextColour},bg=#${colors.base0D},bold]#I:#W#[fg=#${colors.base0D},bg=#${colors.base00}]${plRoundRight}" #!important
   '';
   # <prefix> a " / <prefix> a %: fork the Claude Code session in this pane
   # into a new split (see claude-fork.sh).
@@ -140,10 +176,6 @@ let
     ## Enable mouse interactions
     # set -g mouse on
 
-    ### TODO:
-    ### Get rid of manual modification in tmux.conf of
-    ### spacer_activity to a space and spacer_current to an empty string
-
     #-----------------------------------------------
     # Plugins
     #-----------------------------------------------
@@ -163,6 +195,9 @@ let
     ## Resurrect - save and restore sessions
     set -g @resurrect-strategy-vim 'session'
     set -g @resurrect-strategy-nvim 'session'
+    ## Restore is on <prefix> M-r, not the default C-r: that is <prefix> r with
+    ## Ctrl still held, and restored the session instead of reloading (below).
+    set -g @resurrect-restore 'M-r'
     # set -g @resurrect-capture-pane-contents 'on'
     # set -g @resurrect-save-bash-history 'on'
     run-shell ${pkgs.tmuxPlugins.resurrect}/share/tmux-plugins/resurrect/resurrect.tmux
@@ -207,6 +242,9 @@ let
     unbind C-b
     set -g prefix C-a
     bind C-a send-prefix
+
+    ## Reload, like gpakosz's <prefix> r, when Ctrl is still held
+    bind C-r source-file ~/.tmux.conf \; display "Configuration reloaded"
 
     ## Turns on vi-mode for buffer navigation
     # <space> to start selection
@@ -279,6 +317,15 @@ let
     bind -T claude-fork '%' run-shell "${claudeFork} split '#{pane_id}' -h"
  '';
 
+  # Runs during activation when either config file changed. Does nothing
+  # without a running server, and never fails or stalls the switch.
+  reloadTmux = ''
+    if timeout 5 ${pkgs.tmux}/bin/tmux list-sessions >/dev/null 2>&1; then
+      run timeout 20 ${pkgs.tmux}/bin/tmux source-file "$HOME/.tmux.conf" \
+        || echo "tmux: config reload failed; try <prefix> r"
+    fi
+  '';
+
   eofMarker = "# # /!\\ do not remove the following line\n# EOF\n";
   tmuxConf =
     assert lib.assertMsg (lib.hasInfix eofMarker tmuxConfLocalThemed)
@@ -312,6 +359,12 @@ in
     }
   '';
 
-  home.file.".tmux.conf".text = tmuxConfBase;
-  home.file.".tmux.conf.local".text = tmuxConf;
+  home.file.".tmux.conf" = {
+    text = tmuxConfBase;
+    onChange = reloadTmux;
+  };
+  home.file.".tmux.conf.local" = {
+    text = tmuxConf;
+    onChange = reloadTmux;
+  };
 }
