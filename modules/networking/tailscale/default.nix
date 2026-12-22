@@ -69,6 +69,28 @@ let
 
   allUnits = [ "tailscaled.service" ] ++ map instanceUnit extraNames;
 
+  # Lets the primary tailnet work while Mullvad is connected. Mullvad's
+  # catch-all policy rule sits ahead of Tailscale's (table 52), and its firewall
+  # rejects 100.64.0.0/10 plus all DNS that is not its own, so tailnet traffic
+  # vanishes into wg0-mullvad. These are Mullvad's documented split-tunnel marks:
+  # the meta mark skips its routing rule, the ct mark passes its firewall.
+  # Not an `ip rule`: Mullvad inserts its rules ahead of existing ones on every
+  # connect, so a fixed priority loses. tailscaled's own packets (0x80000) are
+  # left alone so the WireGuard/DERP transport stays inside Mullvad.
+  mullvadBypassRules = pkgs.writeText "tailscale-mullvad.nft" ''
+    table inet tailscale-mullvad
+    delete table inet tailscale-mullvad
+    table inet tailscale-mullvad {
+      chain output {
+        type route hook output priority mangle; policy accept;
+        oifname != { "wg0-mullvad", "tailscale0" } return
+        meta mark & 0x00ff0000 == 0x00080000 return
+        ip daddr { 10.0.0.0/24, 100.64.0.0/10 } ct mark set 0x00000f41 meta mark set 0x6d6f6c65
+        ip6 daddr fd7a:115c:a1e0::/48 ct mark set 0x00000f41 meta mark set 0x6d6f6c65
+      }
+    }
+  '';
+
   # Build the tsup script from existing config. Tailscale does not auto-start
   # at boot (one VPN at a time), so bring the daemon up first, then connect.
   # systemctl needs root -- run `sudo tsup`.
@@ -335,6 +357,29 @@ in {
           ExecStart = "${pkgs.coreutils}/bin/true";
           # '-' ignores failure when tailscale0 is already gone.
           ExecStop = "-${pkgs.systemd}/bin/resolvectl revert tailscale0";
+        };
+      };
+    }
+    // lib.optionalAttrs config.services.mullvad-vpn.enable {
+      # Bound to tailscaled so that with Tailscale stopped, these ranges stay
+      # inside Mullvad instead of leaking to the local network.
+      tailscale-mullvad-bypass = {
+        description = "Let tailnet traffic bypass Mullvad";
+        before = [ "tailscaled.service" ];
+        wantedBy = [ "tailscaled.service" ];
+        partOf = [ "tailscaled.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = [
+            "${pkgs.nftables}/bin/nft -f ${mullvadBypassRules}"
+            # Connections half-opened before the rules loaded keep Mullvad's
+            # source address on every retry (NFS reuses its port), so drop them.
+            # '-' because conntrack exits 1 when nothing matches.
+            "-${pkgs.conntrack-tools}/bin/conntrack -D -p tcp --state SYN_SENT -d 10.0.0.0/24"
+            "-${pkgs.conntrack-tools}/bin/conntrack -D -p tcp --state SYN_SENT -d 100.64.0.0/10"
+          ];
+          ExecStop = "-${pkgs.nftables}/bin/nft delete table inet tailscale-mullvad";
         };
       };
     }
