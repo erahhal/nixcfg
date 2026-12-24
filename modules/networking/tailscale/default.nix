@@ -140,6 +140,44 @@ let
       }) cfg.extraTailnets)}
     esac
   '';
+
+  # Counterpart to tsup: `sudo tsdown` stops whichever tailnet is up, and
+  # `sudo tsdown <name>` only that one. Stops the daemon rather than running
+  # 'tailscale down', so the interface goes away and the units bound to it
+  # revert their DNS and routing.
+  tsdownScript = pkgs.writeShellScriptBin "tsdown" ''
+    case "$1" in
+      "")
+        UNITS="${lib.concatStringsSep " " allUnits}"
+        ;;
+      ${primaryName})
+        UNITS="tailscaled.service"
+        ;;
+      ${lib.concatMapStrings (name: ''
+      ${name})
+        UNITS="${instanceUnit name}"
+        ;;
+      '') extraNames}
+      -h|--help)
+        echo "Usage: tsdown [tailnet]"
+        echo "Tailnets: ${lib.concatStringsSep " " ([ primaryName ] ++ extraNames)} (default: whichever is up)"
+        exit 0
+        ;;
+      *)
+        echo "tsdown: unknown tailnet '$1' (expected: ${lib.concatStringsSep " " ([ primaryName ] ++ extraNames)})" >&2
+        exit 1
+        ;;
+    esac
+    STOPPED=
+    for UNIT in $UNITS; do
+      if ${pkgs.systemd}/bin/systemctl is-active --quiet "$UNIT"; then
+        echo "Stopping $UNIT"
+        ${pkgs.systemd}/bin/systemctl stop "$UNIT" || exit
+        STOPPED=1
+      fi
+    done
+    [ -n "$STOPPED" ] || echo "Already down"
+  '';
 in {
   options.nixcfg.networking.tailscale = {
     enable = lib.mkEnableOption "Tailscale VPN with DNS fixes";
@@ -169,7 +207,8 @@ in {
       description = ''
         Additional tailnets beyond the primary (${primaryName}). Each runs as
         its own tailscaled instance (tailscaled-<name>.service, interface
-        ts-<name>) with separate login state. Connect with 'sudo tsup <name>';
+        ts-<name>) with separate login state. Connect with 'sudo tsup <name>',
+        disconnect with 'sudo tsdown';
         manage with the generated 'tailscale-<name>' command. First 'up' on a
         new tailnet prints an interactive auth URL (no auth key is wired up
         for extra tailnets).
@@ -211,8 +250,8 @@ in {
       ];
     };
 
-    # Add wrapped tailscale, per-tailnet commands, and tsup to system packages
-    environment.systemPackages = [ tailscaleWrapped tsupScript ] ++ instanceCommands;
+    # Add wrapped tailscale, per-tailnet commands, tsup and tsdown to system packages
+    environment.systemPackages = [ tailscaleWrapped tsupScript tsdownScript ] ++ instanceCommands;
 
     # Re-run tailscale-local-route whenever the network changes. The service
     # itself is oneshot and only runs at boot; without this, roaming off the
