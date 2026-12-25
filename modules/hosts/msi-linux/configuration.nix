@@ -152,6 +152,58 @@
     '';
   }));
 
+  # Before `switch` or `boot` installs a generation, check the firmware will accept it: its
+  # systemd-boot and kernel must be signed by the CachyOS EAC CA, and that CA must be in the
+  # firmware's db. systemd-boot is one binary on the ESP shared by every generation, so one signed
+  # with a key the firmware doesn't trust (e.g. CachyOS rotating its CA in a `nix flake update`)
+  # would make every boot entry fail, not just the new one. Skipped with Secure Boot off.
+  system.preSwitchChecks.cachyosEacSecureBoot =
+    let
+      ca = pkgs.cachyosKernels.cachyos-eac-signing-key;
+      bootloader = "${config.systemd.package}/lib/systemd/boot/efi/systemd-bootx64.efi";
+      kernel = "${config.boot.kernelPackages.kernel}/${config.system.boot.loader.kernelFile}";
+      od = "${pkgs.coreutils}/bin/od";
+      tr = "${pkgs.coreutils}/bin/tr";
+      sbverify = "${pkgs.sbsigntool}/bin/sbverify";
+    in
+    lib.mkIf config.cachyos-eac.enable ''
+      case "''${2-}" in
+        switch|boot) ;;
+        *) exit 0 ;;  # test and dry-activate don't install the bootloader
+      esac
+
+      vars=/sys/firmware/efi/efivars
+      secureboot=$vars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+      db=$vars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f
+      if [[ ! -r $secureboot || $(${od} -An -tu1 -j4 -N1 "$secureboot" | ${tr} -d ' ') != 1 ]]; then
+        echo "Secure Boot is off; not checking the CachyOS EAC signing chain"
+        exit 0
+      fi
+
+      echo "Checking the new bootloader and kernel against Secure Boot db..."
+      for file in ${bootloader} ${kernel}; do
+        if ! ${sbverify} --cert ${ca}/cachyos-eac-ca.crt "$file" >/dev/null 2>&1; then
+          echo "error: $file is not signed by the CachyOS EAC CA (${ca})."
+          echo "The firmware would refuse it with Secure Boot on."
+          echo "NIXOS_NO_CHECK=1 skips this check."
+          exit 1
+        fi
+      done
+
+      hex() { ${od} -An -v -tx1 "$1" | ${tr} -d ' \n'; }
+      if [[ $(hex "$db") != *"$(hex ${ca}/cachyos-eac-ca.der)"* ]]; then
+        echo "error: the firmware's Secure Boot db lacks the CachyOS EAC CA that signs this"
+        echo "generation's bootloader and kernel (${ca}; did CachyOS change its key?)."
+        echo "Installing it would leave every boot entry unbootable with Secure Boot on."
+        echo "Add the CA to db first, keeping the existing keys, then run the switch again:"
+        echo "  sudo install -Dm644 ${ca}/cachyos-eac-ca.der /var/lib/sbctl/keys/custom/db/cachyos-eac-ca.der"
+        echo "  sudo sbctl enroll-keys --append --partial db --custom --ignore-immutable"
+        echo "NIXOS_NO_CHECK=1 skips this check."
+        exit 1
+      fi
+      echo "ok"
+    '';
+
   environment.systemPackages = [
     pkgs.sbctl
 
