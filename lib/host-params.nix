@@ -739,6 +739,20 @@
           default = false;
           description = "Enable NVidia GPU support";
         };
+
+        hdmiDeepColor = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Let the driver send more than 8 bits per colour over HDMI
+            (nvidia-modeset's hdmi_deepcolor, on by default). Turn it off when
+            nothing needs 10-bit output (no HDR: niri has no colour management)
+            and an HDMI 2.1 display's FRL link training is flaky: 4K@60 10-bit
+            (742.5 MHz) doesn't fit TMDS (600 MHz), so with it on the driver
+            tries, and can fail, FRL even at 60 Hz. 8-bit also lowers the
+            bandwidth 4K@120 needs. Linux only; Windows is unaffected.
+          '';
+        };
       };
     };
 

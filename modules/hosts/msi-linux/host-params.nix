@@ -94,6 +94,9 @@
 
     gpu = {
       nvidia.enable = true;
+      # LG C1 over HDMI 2.1: 8-bit keeps 4K@60 on TMDS and lowers 4K@120's FRL bandwidth
+      # (see tv-hdmi-frl-guard in niri.nix). Nothing here needs 10-bit: niri has no HDR.
+      nvidia.hdmiDeepColor = false;
       intel.enable = true;
       intel.disableModules = false;
     };

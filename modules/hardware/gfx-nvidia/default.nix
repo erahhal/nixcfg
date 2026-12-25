@@ -391,6 +391,11 @@ in
         "nvidia.NVreg_TemporaryFilePath=/var/tmp" # store on disk, not /tmp which is on RAM
       )
 
+      ## 8-bit HDMI output; see hostParams.gpu.nvidia.hdmiDeepColor
+      (lib.mkIf (!config.hostParams.gpu.nvidia.hdmiDeepColor)
+        "nvidia-modeset.hdmi_deepcolor=0"
+      )
+
       "nvidia-drm.modeset=1"
 
       ## Shouldn't be needed as it's set automatically with modeset=1 in latest drivers
