@@ -21,6 +21,53 @@ in
   # system.stateVersion = "21.11"; # Did you read the comment?
   system.stateVersion = "23.11"; # Did you read the comment?
 
+  ## The kiosk boots without anyone there (2026-12-16): rpool's key is a
+  ## random passphrase in /etc/zfs/rpool.key (keylocation=file), copied into
+  ## the initrd, so the pool unlocks itself. Nothing of value is on this
+  ## machine, and the passphrase it replaced appears nowhere in it; a copy of
+  ## this one is kept off the machine. To type a passphrase at boot again:
+  ##   zfs change-key -o keyformat=passphrase -o keylocation=prompt rpool
+  ## and drop these two settings.
+  boot.initrd.secrets."/etc/zfs/rpool.key" = "/etc/zfs/rpool.key";
+  ## nixpkgs' pool import does not wait for the secrets: without this the
+  ## two start side by side early in the initrd, and an import that won the
+  ## race would find no key and leave the machine unbootable.
+  boot.initrd.systemd.services.zfs-import-rpool = {
+    after = [ "initrd-nixos-copy-secrets.service" ];
+    wants = [ "initrd-nixos-copy-secrets.service" ];
+  };
+  ## The initrd, and with it that key, sits on /boot: readable by root only
+  ## (vfat's default lets every user, the kiosk's Chromium included, read it).
+  fileSystems."/boot".options = [ "fmask=0077" "dmask=0077" ];
+
+  ## The Home Display kiosk (HomeFree's modules/display-kiosk.nix).
+  homefree-display-kiosk = lib.mkIf kiosk {
+    ## A laptop on the wall: its touchpad and mice are the cat's (it clicked
+    ## the display walking over them); only the touchscreen points.
+    ignore-builtin-pointers = true;
+    ## Stall test, from 2026-12-16: plain Chromium, without the desktop flags
+    ## chromium-based-apps adds (explicit sync, GPU and OOP rasterization,
+    ## --ignore-gpu-blocklist, VA-API off), still on the Intel iGPU. Every
+    ## stall starts with cage logging "Atomic commit failed: Device or
+    ## resource busy" (~550 a day, ~1 in 14 freezing the screen); this tells
+    ## whether those flags bring it on. Drop it to go back.
+    browser = let
+      plain = pkgs.chromium.override { commandLineArgs = [ ]; };
+    in pkgs.symlinkJoin {
+      name = "chromium-kiosk-${plain.version}";
+      paths = [ plain ];
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      postBuild = ''
+        rm $out/bin/chromium $out/bin/chromium-browser
+        makeWrapper ${plain}/bin/chromium $out/bin/chromium \
+          --set DRI_PRIME 0 --set GBM_BACKEND mesa --set LIBVA_DRIVER_NAME iHD \
+          --set __GLX_VENDOR_LIBRARY_NAME mesa \
+          --unset __NV_PRIME_RENDER_OFFLOAD --unset __VK_LAYER_NV_optimus
+        ln -s $out/bin/chromium $out/bin/chromium-browser
+      '';
+    };
+  };
+
   nixcfg = {
     desktop = {
       enable = true;

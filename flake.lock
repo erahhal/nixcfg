@@ -987,10 +987,10 @@
     "homefree-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796700874,
-        "narHash": "sha256-JjFD4aco3fd3ZyixjRocAPVrcOrAUL4ce1+1HVxxNZ4=",
+        "lastModified": 1797472926,
+        "narHash": "sha256-6yWa1sRFPL69rznkWuJn1Fy4e8VTyyk3e3RI631mbvc=",
         "ref": "refs/heads/main",
-        "rev": "0f5443aab31e85e91e54c20270eee6fbf232d4c8",
+        "rev": "115afbd6e6bd1d6562861018c68971405a157662",
         "shallow": true,
         "type": "git",
         "url": "https://git.homefree.host/homefree/homefree"
