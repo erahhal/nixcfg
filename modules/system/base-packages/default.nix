@@ -34,7 +34,6 @@ let userParams = config.hostParams.user; in
     bc
     bfg-repo-cleaner
     bind
-    bridge-utils
     cabextract
     ccze
     cdrkit

@@ -678,7 +678,7 @@ in
         openscad
         # @TODO: figure out a way to overlay instead of replacing the package
         # This will get out of date
-        sweethome3d.application
+        sweethome3d
         xfconf # Needed to save the preferences
         xfce4-exo # Used by default for `open terminal here`, but can be changed
         # qt5
