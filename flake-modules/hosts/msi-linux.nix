@@ -31,6 +31,12 @@ in
       inputs.nixcfg-niri.nixosModules.default
       inputs.disko.nixosModules.disko
       inputs.lanzaboote.nixosModules.lanzaboote
+      # CachyOS-signed EAC kernel + signed systemd-boot (see cachyos-eac in configuration.nix).
+      # overlays.pinned takes the kernel and matching NVIDIA userspace from the flake's own
+      # nixpkgs; overlays.default would look for that NVIDIA version in ours and fail to evaluate.
+      inputs.nix-cachyos-kernel.nixosModules.cachyos-eac
+      inputs.nix-cachyos-kernel.nixosModules.epic-eac
+      { nixpkgs.overlays = [ inputs.nix-cachyos-kernel.overlays.pinned ]; }
       inputs.secrets.nixosModules.msi-linux
       inputs.nix-flatpak.nixosModules.nix-flatpak
       # inputs.steam-loader.nixosModules.default

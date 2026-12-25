@@ -15,6 +15,11 @@
     lanzaboote.url = "github:nix-community/lanzaboote/v0.4.1";
     lanzaboote.inputs.nixpkgs.follows = "nixpkgs";
 
+    # CachyOS-signed kernel + systemd-boot for Easy Anti-Cheat Linux v2 (Fortnite) on msi-linux.
+    # Intentionally does NOT follow our nixpkgs: the signed NVIDIA kernel module must match NVIDIA
+    # userspace from this flake's own nixpkgs, which its CI keeps in lockstep with CachyOS.
+    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel";
+
     # Should match nixpkgs version
     # home-manager.url = "github:nix-community/home-manager/release-24.11";
     home-manager.url = "github:nix-community/home-manager";

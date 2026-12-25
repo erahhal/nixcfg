@@ -5,6 +5,12 @@ let
   # and the screen stays black; stepping up from an established 4K@60 TMDS link works. So the
   # output config below pins 60, and this guard steps up to 120 once the TV is up, falling back
   # to 60 whenever the kernel reports a failed FRL link training.
+  #
+  # Waking from DPMS at 120 is a fresh FRL link too, and fails the same way; a step-up from 60 a
+  # few seconds later then works. So the guard retries failed step-ups with a backoff, and starts
+  # over once 120 has held for a minute. It counts its own step-up attempts, not the kernel's
+  # warnings: with deep color on, the driver also tries FRL for 4K@60 (10-bit doesn't fit TMDS)
+  # and logs a failure before settling on TMDS, and one failed step-up can log two warnings.
   tvName = "LG Electronics LG TV SSCR2 0x01010101";
   tv-hdmi-frl-guard = pkgs.writeShellScript "tv-hdmi-frl-guard" ''
     set -uo pipefail
@@ -13,18 +19,25 @@ let
     TV="${tvName}"
     SAFE="3840x2160@60.000"
     FAST="3840x2160@119.880"
-    FAILURES="$XDG_RUNTIME_DIR/tv-hdmi-frl-failures"
-    : > "$FAILURES"
+    # Seconds to wait after the 1st, 2nd, ... failed step-up. After the last one, stay at 60
+    # until the TV reconnects or the service restarts, rather than blanking the screen every few
+    # minutes over a link that won't train.
+    BACKOFF=(10 30 60 120 300)
+    HOLD=60  # seconds at 120 after which a later failure (e.g. DPMS wake) starts the backoff over
 
-    # Fallback: back to TMDS 4K@60 on any FRL link training failure.
+    # Fallback: back to TMDS 4K@60 on any FRL link training failure. niri still reports the
+    # failed mode as current, so this can't wait for the main loop. Setting 60 while already at
+    # 60 is a no-op.
     journalctl -k -f -n 0 -o cat --grep 'HDMI FRL link training failed' | while read -r _; do
       echo "FRL link training failed; falling back to $SAFE" >&2
-      echo x >> "$FAILURES"
       niri msg output "$TV" mode "$SAFE" >/dev/null
     done &
 
     present=0
     settled=0
+    attempts=0   # step-ups since 120 last held for HOLD seconds
+    next=0       # no step-up before this time (epoch seconds)
+    up_since=0   # when the current stretch at 120 started
     while sleep 3; do
       state=$(niri msg --json outputs 2>/dev/null | jq -r --arg tv "$TV" '
         [.[] | select("\(.make) \(.model) \(.serial)" == $tv)][0] // empty
@@ -34,28 +47,45 @@ let
 
       if [[ -z $state ]]; then
         if (( present )); then
-          # Disconnected: make the next connection link up at 60 first, and reset the retry budget.
+          # Disconnected: make the next connection link up at 60 first, and start over.
           niri msg output "$TV" mode "$SAFE" >/dev/null 2>&1
-          : > "$FAILURES"
-          present=0
+          attempts=0 next=0 present=0
         fi
-        settled=0
+        settled=0 up_since=0
         continue
       fi
       present=1
 
       read -r cur fast <<< "$state"
-      if [[ $cur == "3840x2160@60000" && $fast == true && $(wc -l < "$FAILURES") -lt 2 ]]; then
+      now=$EPOCHSECONDS
+      if [[ $cur == "3840x2160@119880" ]]; then
+        settled=0
+        if (( up_since == 0 )); then
+          up_since=$now
+        elif (( attempts && now - up_since >= HOLD )); then
+          echo "120 Hz held for ''${HOLD}s" >&2
+          attempts=0 next=0
+        fi
+      elif [[ $cur == "3840x2160@60000" && $fast == true ]]; then
+        up_since=0
         # Step up only after the 60 Hz link has been up for a full poll interval.
-        if (( settled )); then
-          echo "stepping up to $FAST" >&2
+        if (( ! settled )); then
+          settled=1
+        elif (( attempts > ''${#BACKOFF[@]} )); then
+          :  # gave up; see BACKOFF
+        elif (( now >= next )); then
+          attempts=$(( attempts + 1 ))
+          if (( attempts > ''${#BACKOFF[@]} )); then
+            echo "step-up attempt $attempts; if it fails, staying at $SAFE until the TV reconnects" >&2
+          else
+            next=$(( now + BACKOFF[attempts - 1] ))
+            echo "stepping up to $FAST (attempt $attempts; next try no sooner than ''${BACKOFF[attempts - 1]}s)" >&2
+          fi
           niri msg output "$TV" mode "$FAST" >/dev/null
           settled=0
-        else
-          settled=1
         fi
       else
-        settled=0
+        settled=0 up_since=0
       fi
     done
   '';

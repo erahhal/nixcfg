@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 {
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions
@@ -79,24 +79,11 @@
       configurationLimit = 4;
       consoleMode = "max";
 
-      windows = {
-        "windows" =
-          let
-            # To determine the name of the windows boot drive, boot into edk2 first, then run
-            # `map -c` and find the handle whose device path is the Windows ESP's
-            # HD(1,GPT,5CB2EA4C-...). Use that consistent HDxy name, not an FSn alias: FS numbers
-            # shift when partitions are added (the Games partition turned FS1 into FS2).
-            boot-drive = "HD1b";
-          in
-          {
-            title = "Windows";
-            efiDeviceHandle = boot-drive;
-            sortKey = "y_windows";
-          };
-      };
-
-      edk2-uefi-shell.enable = true;
-      edk2-uefi-shell.sortKey = "z_edk2";
+      # No `windows` / `edk2-uefi-shell` entries: they start the EDK2 shell, which is unsigned, so
+      # the firmware refuses it with Secure Boot on (see cachyos-eac below). Windows' boot files
+      # are copied onto this ESP instead (sync-windows-boot-manager below), where systemd-boot's
+      # built-in "Windows Boot Manager" entry finds them; the firmware verifies bootmgfw.efi
+      # against Microsoft's keys in db.
     };
 
     efi = {
@@ -138,7 +125,100 @@
     # "video=efifb"
   ];
 
-  boot.kernelPackages = pkgs.linuxPackages_latest;
+  # Kernel: CachyOS's prebuilt, CachyOS-signed EAC kernel (nix-cachyos-kernel's cachyos-eac), so
+  # Easy Anti-Cheat Linux v2 (Fortnite) can verify the boot chain. The module sets
+  # boot.kernelPackages, installs CachyOS's signed systemd-boot, and adds lockdown=integrity,
+  # module.sig_enforce=1, intel_iommu=on and kexec off. It asserts there are no kernel patches and
+  # no out-of-tree modules besides CachyOS's signed NVIDIA one. Lockdown also rules out hibernation
+  # and raw MSR / IO-port access.
+  # The module inhibits a live `switch` between this and any other kernel: use `nix run .#boot`
+  # and reboot.
+  # Secure Boot: the firmware db needs the CachyOS EAC CA alongside Microsoft's keys. Never sign
+  # the kernel or systemd-boot with sbctl; EAC rejects a boot that was also verified by your key.
+  cachyos-eac.enable = true;
+  services.epic-eac.enable = true;
+
+  # cachyos-eac sets systemd.package to systemd from *its own* (newer) nixpkgs with the signed
+  # systemd-boot swapped in. Our nixpkgs' NixOS systemd module appends systemd-search-path.patch
+  # to whatever systemd.package is (its "HORRIBLE HACK" `apply`), and the newer systemd already
+  # contains that change, so the patch phase fails. Do the same signed systemd-boot swap on our
+  # own systemd, which that patch is written for. Revisit once our nixpkgs drops the hack.
+  systemd.package = lib.mkForce (pkgs.systemd.overrideAttrs (old: {
+    postInstall = (old.postInstall or "") + ''
+      rm -rf $out/lib/systemd/boot/efi
+      install -Dm644 \
+        ${pkgs.cachyosKernels.systemd-boot-cachyos-signed}/systemd-bootx64.efi \
+        $out/lib/systemd/boot/efi/systemd-bootx64.efi
+    '';
+  }));
+
+  environment.systemPackages = [
+    pkgs.sbctl
+
+    # Epic's native Linux launcher: it installs Fortnite and Epic's EAC service (which
+    # services.epic-eac prepares NixOS for) and runs the game through GE-Proton. nixpkgs packages
+    # it from Epic's .deb inside Steam's runtime env, with the host /tmp (privateTmp = false), as
+    # the EAC installer fails with code 203 under a private /tmp. Our nixpkgs pin predates that
+    # package, so build nix-cachyos-kernel's nixpkgs copy of it against our pkgs. Use
+    # pkgs.epic-games-launcher instead once our nixpkgs has it.
+    (pkgs.callPackage
+      "${inputs.nix-cachyos-kernel.inputs.nixpkgs}/pkgs/by-name/ep/epic-games-launcher/package.nix"
+      {
+        # Games inherit the launcher's environment. Without these, Fortnite's D3D12 picked the
+        # Intel UHD 630 (gfx-intel; Proton reports it with 23.9 GB "dedicated" memory) over the
+        # RTX 3080, fell back to the ES3_1 mobile renderer, and showed a white window on the
+        # NVIDIA-connected display. Hide every non-NVIDIA GPU from DXGI (DXVK) and D3D12
+        # (vkd3d-proton); both match substrings of the Vulkan device name.
+        extraEnv = {
+          DXVK_FILTER_DEVICE_NAME = "NVIDIA";
+          VKD3D_FILTER_DEVICE_NAME = "NVIDIA";
+        };
+      })
+  ];
+
+  # Copy Windows Boot Manager (\EFI\Microsoft) from the Windows ESP on the other disk to /boot, so
+  # systemd-boot shows its built-in Windows entry. systemd-boot only detects bootmgfw.efi on its
+  # own ESP and can't start a file on another partition, and the old EDK2-shell chainload doesn't
+  # pass Secure Boot. Runs at every boot to pick up Windows Update's boot manager changes.
+  # `--update` never overwrites a file that is newer on /boot, in case Windows (started from this
+  # copy) updates the copy itself. C: is not BitLocker-encrypted, so starting bootmgfw.efi from
+  # another ESP doesn't trigger a recovery-key prompt.
+  systemd.services.sync-windows-boot-manager =
+    let
+      windowsEsp = "/dev/disk/by-partuuid/5cb2ea4c-1d81-446a-9d55-5102a677f9fc";
+    in
+    {
+      description = "Copy Windows Boot Manager from the Windows ESP to /boot";
+      wantedBy = [ "multi-user.target" ];
+      unitConfig = {
+        ConditionPathExists = windowsEsp;
+        RequiresMountsFor = [ "/boot" ];
+      };
+      path = [ pkgs.util-linux pkgs.rsync ];
+      serviceConfig = {
+        Type = "oneshot";
+        PrivateMounts = true;
+        PrivateTmp = true;
+      };
+      script = ''
+        mkdir -p /tmp/windows-esp
+        mount -t vfat -o ro ${windowsEsp} /tmp/windows-esp
+        mkdir -p /boot/EFI/Microsoft
+        rsync --recursive --times --update --modify-window=1 \
+          /tmp/windows-esp/EFI/Microsoft/ /boot/EFI/Microsoft/
+        umount /tmp/windows-esp
+      '';
+    };
+
+  # sbctl (above) for Secure Boot key enrollment, with the CachyOS EAC CA where
+  # `sbctl enroll-keys --custom` picks it up (the path CachyOS's cachyos-eac-signing-key uses).
+  # It must be a regular file (`C`, a copy), not a symlink: sbctl 0.18's GetCustomCerts skips
+  # anything that isn't a regular file, so a symlinked CA is silently left out of db.
+  systemd.tmpfiles.rules = [
+    "d /var/lib/sbctl 0700 root root -"
+    "d /var/lib/sbctl/keys 0700 root root -"
+    "C /var/lib/sbctl/keys/custom/db/cachyos-eac-ca.der - - - - ${pkgs.cachyosKernels.cachyos-eac-signing-key}/cachyos-eac-ca.der"
+  ];
 
   # --------------------------------------------------------------------------------------
   # Hardware specific
