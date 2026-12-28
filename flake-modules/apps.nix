@@ -71,6 +71,19 @@
         };
       };
 
+      # Deploy a headless ARM node (veriton-1, veriton-2) from here. This
+      # machine evaluates, so the node needs no access to the private inputs,
+      # and the node builds, because this one cannot build aarch64.
+      switch-node = mkApp "nixcfg-switch-node" {
+        runtimeInputs = [ pkgs.nixos-rebuild-ng ];
+        text = ''
+          node="''${1:?usage: nix run .#switch-node -- <host> [address]}"
+          target="root@''${2:-$node.lan}"
+          nixos-rebuild switch --flake ".#$node" \
+            --build-host "$target" --target-host "$target" -L
+        '';
+      };
+
       boot = mkApp "nixcfg-boot" {
         text = ''
           ${targetCaches ""}

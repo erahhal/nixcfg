@@ -69,6 +69,13 @@
       ref = "main";
     };
 
+    # Hardware support for the two Acer Veriton GN100s (NVIDIA GB10, the DGX
+    # Spark board): NVIDIA's kernel, driver, ConnectX-7 hotplug. Does NOT
+    # follow our nixpkgs, and those hosts are built from ITS nixpkgs
+    # (flake-modules/hosts/veriton.nix): kernel, driver and CUDA fixes are
+    # tested there as a set, and our bumps should not rebuild a kernel.
+    nixos-dgx-spark.url = "github:graham33/nixos-dgx-spark";
+
     # The private half of that stack's model catalog: the model choices
     # that are personal, or otherwise not for publishing. A plain NixOS
     # module that only ADDS catalog entries — the shipped catalog is
