@@ -6,7 +6,6 @@ TODOs
 * Backups
   * Get proper backup regime of home folder
   * Borg backups? what's the best right now? https://nixos.wiki/wiki/Borg_backup
-* Get secure boot setup (lanzaboote?)
 * Erase your darlings / Impermanence
   * https://grahamc.com/blog/erase-your-darlings/
   * https://nixos.wiki/wiki/Impermanence

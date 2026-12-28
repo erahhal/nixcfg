@@ -35,7 +35,9 @@
                   # cause I/O instability under high load on AMD systems
                 ];
                 settings = {
-                  crypttabExtraOpts = ["fido2-device=auto" "token-timeout=10"];
+                  # TPM2 + PIN keyslot (see boot.lanzaboote in configuration.nix);
+                  # falls back to asking for the passphrase.
+                  crypttabExtraOpts = ["tpm2-device=auto" "token-timeout=10"];
                 };
 
                 # disable settings.keyFile if you want to use interactive password entry

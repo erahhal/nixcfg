@@ -153,10 +153,29 @@
   # Boot
   # --------------------------------------------------------------------------------------
 
+  # Secure Boot: lanzaboote replaces the systemd-boot installer and signs the
+  # bootloader and every generation with this machine's own keys, made once by
+  # `sudo sbctl create-keys` (they must exist before a switch, or installing the
+  # bootloader fails). They are enrolled in the firmware next to Microsoft's.
+  # The disk is unlocked by a TPM2 + PIN keyslot bound to PCR 7, the Secure Boot
+  # state (see crypttabExtraOpts in disk-config-btrfs.nix), with the passphrase
+  # as fallback. When that state changes (a db/dbx update, new keys, a new
+  # mainboard) the PIN stops working; re-enroll with:
+  #   sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto \
+  #     --tpm2-pcrs=7 --tpm2-with-pin=yes /dev/disk/by-partlabel/disk-nvme0n1-luks
+  boot.lanzaboote = {
+    enable = true;
+    pkiBundle = "/var/lib/sbctl";
+  };
+  environment.systemPackages = [ pkgs.sbctl ];
+
   boot.loader = {
     systemd-boot = {
-      enable = true;
+      # Off because lanzaboote installs systemd-boot itself; it still reads
+      # the settings below.
+      enable = false;
       configurationLimit = 10;
+      editor = false;
     };
     # Set font size early
     efi = {
