@@ -82,7 +82,7 @@
       # because systemd user services cannot use setuid binaries like sudo
       startupApps = [
         "spotify"
-        "brave"
+        # "brave"
         "firefox"
         # "flatpak run com.valvesoftware.Steam -cef-force-gpu -no-cef-sandbox steam://open/bigpicture"
       ];
