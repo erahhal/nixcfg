@@ -1,8 +1,6 @@
 # Package config: allowUnfree, unstable/trunk channels, overlays
 { config, inputs, lib, system, ... }:
 {
-  imports = [ ./brave.nix ];
-
   nixpkgs = {
     config = {
       allowUnfree = true;

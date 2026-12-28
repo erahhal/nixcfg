@@ -139,27 +139,6 @@
         "type": "github"
       }
     },
-    "brave-browser-nix": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795302764,
-        "narHash": "sha256-an1OpVZ8pWndQUK4GQ7mB6P9XhqCAtdU1HFTkhnBkac=",
-        "ref": "main",
-        "rev": "e8475c3ecce6e04ddb71229a63e32aa51d9f7a65",
-        "revCount": 10,
-        "type": "git",
-        "url": "https://codeberg.org/buckley310/brave-browser-nix"
-      },
-      "original": {
-        "ref": "main",
-        "type": "git",
-        "url": "https://codeberg.org/buckley310/brave-browser-nix"
-      }
-    },
     "bun2nix": {
       "inputs": {
         "flake-parts": [
@@ -2260,11 +2239,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794421650,
-        "narHash": "sha256-gK3RmR6seupjvKx5T/d8KliHvTCKZ2e3+w0SUbWGk2M=",
+        "lastModified": 1798449370,
+        "narHash": "sha256-RmfAoOW/eKo1qk+XC5yakrjqa3LHANsYGRtVll9bK1Y=",
         "ref": "main",
-        "rev": "acfea9047453a21a18d8312a36699df147fa23cb",
-        "revCount": 2,
+        "rev": "4057b6504e02e808f7dfa541dc53dd2c25e38b45",
+        "revCount": 3,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/erahhal/projection-mapping.git"
       },
@@ -2276,7 +2255,6 @@
     },
     "root": {
       "inputs": {
-        "brave-browser-nix": "brave-browser-nix",
         "claude-code": "claude-code",
         "claude-statusbar": "claude-statusbar",
         "debug-mode": "debug-mode",
