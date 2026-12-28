@@ -151,7 +151,12 @@
   ## costs nothing when the files are present.
   ## `phantom` (17GB): the Wan 2.1 VACE+Phantom merge behind the
   ## up-to-four-people reference tool.
-  services.genai-server.comfyui.modelSets = [ "comfy" "h3" "phantom" ];
+  ## `ltx25` (45GB), `flux3` (23GB) and `qwenimage21` (43GB), 2026-12-26:
+  ## LTX-2.5, FLUX.3 Image Klein and Qwen-Image-2.1 for ComfyUI's own
+  ## templates. LTX-2.5 and FLUX.3 Klein are license-gated, so their files
+  ## are skipped with a warning until the hfTokenFile account has accepted
+  ## the license on each repo's Hugging Face page.
+  services.genai-server.comfyui.modelSets = [ "comfy" "h3" "phantom" "ltx25" "flux3" "qwenimage21" ];
   ## SeedVR2, the video restorer, ships disabled in the flake for the same
   ## reason `comfy` and `h3` are opt-in: enabling the node pack is what
   ## fetches its weights, and that is 12GB (a 7B and a 3B restorer plus
@@ -161,16 +166,9 @@
   ## Drop this line and the download, the node and its tool all go away
   ## together.
   services.genai-server.comfyui.customNodes."ComfyUI-SeedVR2_VideoUpscaler".enable = true;
-  ## qwen-dense ships disabled: at 25744MiB it cannot coexist with the
-  ## resident set (asr + embed + rerank), so it and voice/RAG/memory lock
-  ## each other out — whichever loads second dies. Kept available here for
-  ## its MTP speed (~80 vs ~47 tok/s), but nothing DEFAULTS to it: since
-  ## 2026-08-17 `qwen38` holds the `dense` alias and is what Claude Code
-  ## points at (opencode still defaults to `coder-pro`), and before that it
-  ## was `qwen-dense-long`. So this only loads when named explicitly — and
-  ## when it does, transcription stops working until it ages out. Drop this
-  ## line if that trade is not worth it.
-  services.genai-server.llmModels.qwen-dense.serve.enable = true;
+  ## (qwen-dense used to be enabled here for its MTP speed. genai-server
+  ## retired it on 2026-12-24 with the other Qwen3.6 entries, and the name
+  ## is now an alias of qwen38-27b-96k, so there is nothing to enable.)
   ## THE FLASH-NEXT FAMILY RUNS ON STRATA, not on its llama.cpp pins (which
   ## genai-server's catalog carries itself, engines.nix).
   ## Measured 2026-10-09 on the same prompts: the fast tier writes 157-195
@@ -612,7 +610,10 @@
   services.genai-server.hfRepos = {
     kimi-k3_1-pro = {
       repo = "moonshotai/Kimi-K3.1-Pro";
-      rev = "80aff651e9b2d2f5b9f70f92a0a7a77054418e16";
+      # c51ef07 (2026-12-17, #25) over 80aff65: encoding_k3.py merges
+      # consecutive text content parts. The weights are unchanged, so the
+      # fill re-fetches that one file and reuses every blob.
+      rev = "c51ef0766d2cef8b78c972f97710245f9866c939";
       tier = "cold";
       title = "Kimi K3.1 Pro";
       notes = "2.8T total / 104B active MoE, text + image, MXFP4 experts. "
@@ -676,11 +677,50 @@
         + "Optimizer NVFP4 of zai-org/GLM-5.3-Flash, 204GB, 1M context; "
         + "fits two DGX Sparks. MIT.";
     };
+
+    ## An uncensored DeepSeek V4.1 Flash 1214, kept whole (2026-12-24). The
+    ## abliteration cannot be re-made from the original above, so it is
+    ## its own backup. OrcaRouter's, not huihui/Heretic: it publishes
+    ## refusal and capability numbers (MMLU/MMLU-Pro/GSM8K unchanged) and
+    ## the KLD of each build against its own unquantized checkpoint, but
+    ## no KL against the base model. Gated (auto-approved) on the hub, so
+    ## it is fetched with hfTokenFile.
+    deepseek-v4_1-flash-1214-abliterated-gguf = {
+      repo = "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF";
+      rev = "5eb4c98642af002456366f559d3b27419d2cc53b";
+      tier = "cold";
+      title = "DeepSeek V4.1 Flash (1214), abliterated GGUF";
+      notes = "Two builds, each with a 110.6GB Engram table read from SSD: "
+        + "Mix-256G (346GB, 236GB in memory, KLD 0.054, top-1 93%), for "
+        + "two DGX Sparks at the very edge, and Mix-128G (225GB, 114GB in "
+        + "memory, PPL +44%, a try-it build). Vision mmproj included. Made "
+        + "on llama.cpp b13263 (arch deepseek41). 575GB. MIT.";
+    };
+    ## And the official model in the same format beside it (2026-12-24).
+    ## DeepSeek ships no GGUF of its own; this is llama.cpp's own automated
+    ## conversion (ggml-org/convert) of exactly the original kept above
+    ## (.src_sha = 1589ebaad3). It could be re-made from that, unlike the
+    ## abliteration, so this one is for convenience: ready to run, and paired
+    ## with the abliterated one in the same format.
+    deepseek-v4_1-flash-1214-gguf = {
+      repo = "ggml-org/DeepSeek-V4.1-Flash-1214-GGUF";
+      rev = "61663b492029b3c2211d7f978bcd46767ed491b1";
+      tier = "cold";
+      title = "DeepSeek V4.1 Flash (1214), GGUF";
+      notes = "Two builds without an imatrix, sharing one 110.6GB Engram "
+        + "shard: Q2_K (334GB, routed down experts kept in MXFP4, 224GB "
+        + "without the Engram) and Q2_K_S (298GB, those experts in Q2_K, "
+        + "188GB without it). Q8_0 and BF16 vision mmproj, and a DFlash "
+        + "speculative-decoding drafter (BF16 8.5GB, MXFP4 7.9GB). Arch "
+        + "deepseek41. 651GB listed, ~531GB on disk (shared shards are "
+        + "stored once). MIT.";
+    };
   };
   ## Hugging Face read token (shared agenix secret): unlocks the
-  ## license-gated SAM 3 weights (segment-server / smart_edit). The
-  ## token's account must have accepted the license at
-  ## huggingface.co/facebook/sam3, or the fetch 403s and skips.
+  ## license-gated SAM 3 weights (segment-server / smart_edit), and any
+  ## gated hfRepos entry above. The token's account must have accepted the
+  ## license at huggingface.co/facebook/sam3 (and each gated repo's page),
+  ## or the fetch 403s and skips.
   services.genai-server.hfTokenFile = config.age.secrets."hf-token".path;
   ## Realtime voice on :8901 (portal page at :8897/voice). The chat model
   ## runs on the CPU, so this costs system RAM rather than VRAM and does not

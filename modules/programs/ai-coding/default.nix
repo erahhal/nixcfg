@@ -100,7 +100,7 @@ let
   ##
   ## The option still wins where it exists: on the box that runs the fleet
   ## it is the exact served set, including models that host enables for
-  ## itself (logistikon's `qwen-dense`) and excluding any its hardware
+  ## itself and excluding any its hardware
   ## floors skip. Off that box the flake's shipped catalog is the truth.
   hostGenaiModels = config.services.genai-server.harnessModels or { };
   genaiModels =
@@ -463,7 +463,7 @@ let
   # anything — each attempt re-prefilling ~90k tokens for 73s before
   # llama.cpp returned 500 "Context size has been exceeded.". LiteLLM
   # cannot rescue that: it classifies a 500 as an InternalServerError, so
-  # `context_window_fallbacks` (which does carry qwen38-27b-128k -> qwen36-35b-a3b) never
+  # `context_window_fallbacks` (which does carry qwen38-27b-128k -> qwen38-27b-224k) never
   # applies and the ladder is not consulted.
   #
   # NOT the same problem as ANTHROPIC_DEFAULT_HAIKU_MODEL, which was

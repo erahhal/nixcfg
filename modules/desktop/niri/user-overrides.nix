@@ -51,8 +51,21 @@
   # greyline's home-manager module defaults swwwPackage to pkgs.swww, which
   # nixpkgs renamed to awww (the old name is a warning alias). greyline already
   # copes with the rename: it runs "<exe>-daemon", i.e. awww-daemon here.
-  home-manager.users.${config.hostParams.user.username} = { pkgs, ... }: {
+  #
+  # With no screen lit (logistikon runs headless) the daemon has no outputs, and
+  # greyline exits 1 with "no active outputs" — every minute, on the timer, so
+  # the unit sits in `systemctl --user --failed` permanently. Ask the daemon
+  # the same question greyline does (`query`, a "NAME: WxH" line) first: an
+  # ExecCondition exiting 1 skips the run without marking the unit failed, and
+  # the wallpaper comes back on its own when a monitor is plugged in.
+  home-manager.users.${config.hostParams.user.username} = { pkgs, lib, ... }: {
     services.greyline.swwwPackage = pkgs.awww;
+    systemd.user.services.greyline.Service.ExecCondition =
+      lib.mkIf config.hostParams.desktop.greyline.enable
+        (toString (pkgs.writeShellScript "greyline-has-outputs" ''
+          ${pkgs.awww}/bin/awww query 2>/dev/null \
+            | ${pkgs.gnugrep}/bin/grep -qE '[[:alnum:]_.-]+:[[:space:]]*[0-9]+x[0-9]+'
+        ''));
   };
 
   nixcfg-niri.desktop.greyline.settings = {
