@@ -6,8 +6,6 @@ let
   # first HDMI FRL link can fail to train (black screen). niri.nix links up at 60, then steps up.
   tv = "LG Electronics LG TV SSCR2 0x01010101";
   yamaha = "Yamaha Corporation * *";
-  index = "Valve Corporation * *";
-  quarto = "Nvidia * *";
 in
 {
   home-manager.users.${userParams.username} = {
@@ -51,100 +49,10 @@ in
             ];
           };
         }
-        {
-          profile = {
-            name = "yamaha-index";
-            outputs = [
-              {
-                criteria = yamaha;
-                status = "enable";
-                mode = "3840x2160";
-                position = "0,0";
-                scale = 2.666667;
-              }
-              {
-                criteria = index;
-                status = "disable";
-                mode = "2880x1600";
-                position = "0,0";
-                scale = 1.0;
-              }
-            ];
-            exec = [
-              "${hyprctl} dispatch dpms on | true"
-            ];
-          };
-        }
-        {
-          profile = {
-            name = "tv-index";
-            outputs = [
-              {
-                criteria = tv;
-                status = "enable";
-                position = "0,0";
-                scale = 2.666667;
-              }
-              {
-                criteria = index;
-                status = "disable";
-                mode = "2880x1600";
-                position = "0,0";
-                scale = 1.0;
-              }
-            ];
-            exec = [
-              "${hyprctl} dispatch dpms on | true"
-            ];
-          };
-        }
-        {
-          profile = {
-            name = "tv-quarto";
-            outputs = [
-              {
-                criteria = tv;
-                status = "enable";
-                position = "0,0";
-                scale = 2.666667;
-              }
-              {
-                criteria = quarto;
-                status = "disable";
-                mode = "2880x1600";
-                position = "0,0";
-                scale = 1.0;
-              }
-            ];
-            exec = [
-              "${hyprctl} dispatch dpms on | true"
-            ];
-          };
-        }
-        {
-          profile = {
-            name = "yamaha-quarto";
-            outputs = [
-              {
-                criteria = yamaha;
-                status = "enable";
-                mode = "3840x2160";
-                position = "0,0";
-                scale = 2.666667;
-              }
-              {
-                criteria = quarto;
-                status = "disable";
-                mode = "2880x1600";
-                position = "0,0";
-                scale = 1.0;
-              }
-            ];
-            exec = [
-              "${hyprctl} dispatch dpms on | true"
-            ];
-          };
-        }
+        # No profiles for VR headsets (Index, Quarto): niri offers non-desktop connectors for DRM
+        # leasing, and a kanshi "disable" becomes `off` in niri's runtime output config, which
+        # withdraws the lease (SteamVR then fails with error 496). With a headset plugged in, no
+        # profile matches and kanshi does nothing. The TV's scale also comes from niri's own config.
       ];
     };
   };

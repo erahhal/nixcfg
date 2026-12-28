@@ -38,7 +38,11 @@
     };
     programs = {
       android.enable = true;
-      flatpak.enable = true;
+      flatpak = {
+        enable = true;
+        # People in the room hear VR games on the TV/receiver too.
+        steamvrAudioMirror = true;
+      };
       flox.enable = true;
       switchyard.enable = true;
     };
@@ -334,5 +338,68 @@
   # Flatpak Steam only sees paths granted in its overrides; merged with the list in modules/programs/flatpak.
   # Grant library drives one by one: the Flathub launcher refuses to start with "host", "home" or ~ access.
   services.flatpak.overrides."com.valvesoftware.Steam".Context.filesystems = [ "/mnt/games" ];
+
+  # SteamVR's vrcompositor-launcher.sh looks for the Legacy Steam Runtime only in the main
+  # library and in $STEAM_COMPAT_LIBRARY_PATHS. Steam doesn't set that variable for SteamVR,
+  # and Steam refuses to move or uninstall the tool ("Missing shared content"). Without it,
+  # the compositor exits ("relaunched under the SteamRT3 legacy stub...") and SteamVR shows error 303.
+  # Steam still sets its own value for each game launch.
+  services.flatpak.overrides."com.valvesoftware.Steam".Environment.STEAM_COMPAT_LIBRARY_PATHS =
+    "/home/${config.hostParams.user.username}/.local/share/Steam/steamapps:/mnt/games/SteamLibrary/steamapps";
+
+  # The Index's speakers are a DisplayPort audio device on the GPU's HDA controller, next to the
+  # TV's HDMI audio. The stock ALSA card profiles open only one HDMI/DP output at a time (the TV), so
+  # the headset had no sink, and SteamVR left game audio on the TV/receiver. This profile opens all
+  # four outputs at once. NVIDIA hands out the PCMs (3/7/8/9 = hdmi-stereo, -extra1..3) as displays
+  # connect, so the TV and headset can swap PCMs between boots, and all four are always open.
+  # The mappings are copied from PipeWire's default.conf; the single-output profiles stay available.
+  services.pipewire.wireplumber.extraConfig."60-nvidia-all-hdmi-outputs" = {
+    "monitor.alsa.rules" = [
+      {
+        matches = [ { "device.vendor.id" = "0x10de"; "device.api" = "alsa"; } ];
+        actions.update-props."device.profile-set" = toString (pkgs.writeText "nvidia-all-hdmi.conf" ''
+          [General]
+          auto-profiles = yes
+
+          [Mapping hdmi-stereo]
+          description = Digital Stereo (HDMI)
+          device-strings = hdmi:%f
+          paths-output = hdmi-output-0
+          channel-map = left,right
+          priority = 9
+          direction = output
+
+          [Mapping hdmi-stereo-extra1]
+          description = Digital Stereo (HDMI 2)
+          device-strings = hdmi:%f,1
+          paths-output = hdmi-output-1
+          channel-map = left,right
+          priority = 7
+          direction = output
+
+          [Mapping hdmi-stereo-extra2]
+          description = Digital Stereo (HDMI 3)
+          device-strings = hdmi:%f,2
+          paths-output = hdmi-output-2
+          channel-map = left,right
+          priority = 7
+          direction = output
+
+          [Mapping hdmi-stereo-extra3]
+          description = Digital Stereo (HDMI 4)
+          device-strings = hdmi:%f,3
+          paths-output = hdmi-output-3
+          channel-map = left,right
+          priority = 7
+          direction = output
+
+          [Profile output:hdmi-stereo+output:hdmi-stereo-extra1+output:hdmi-stereo-extra2+output:hdmi-stereo-extra3]
+          description = Digital Stereo (all HDMI/DP outputs)
+          output-mappings = hdmi-stereo hdmi-stereo-extra1 hdmi-stereo-extra2 hdmi-stereo-extra3
+          priority = 10000
+        '');
+      }
+    ];
+  };
 }
 

@@ -17,6 +17,135 @@ let
     '';
   };
 
+  # Links SteamVR needs that point into Steam libraries. Steam decides at runtime which library
+  # holds each tool (and moves them), so Nix can't hold the targets; this finds them and keeps
+  # the links current.
+  #
+  # 1. OpenXR runtime, like SteamVR's own "Set as default" button. OpenXR games (Beat Saber...)
+  #    find the runtime through $XDG_CONFIG_HOME/openxr/1/active_runtime.json (64-bit) and
+  #    active_runtime.i686.json (32-bit). SteamVR's default-runtime check looks at both, against
+  #    its steamxr_linux{64,32}.json. Without them: "OpenXR Runtime was not found". The Flathub
+  #    wrapper makes $XDG_CONFIG_HOME (…/config) a symlink to …/.config
+  #    (FLATPAK_STEAM_UPDATE_SYMLINKS); writing to .config also works before Steam's first run.
+  # 2. SteamVR Home's launcher (steamtours.sh) relaunches itself through
+  #    ~/.steam/bin/steam-runtime/run.sh. With the steamrt64 client ~/.steam/bin leads to
+  #    Steam/steamrt32, which has no steam-runtime, so Home relaunches several times a second and
+  #    every game launch waits behind it. SteamVR's other scripts use the Legacy Steam Runtime tool
+  #    instead; link that where Home looks (ValveSoftware/SteamVR-for-Linux#899).
+  steamvr-runtime-links = pkgs.writeShellScript "steamvr-runtime-links" ''
+    sandbox="$HOME/.var/app/com.valvesoftware.Steam"
+
+    # Library paths as Steam sees them in the sandbox. The main library (~/.local/share/Steam)
+    # and extra drives are granted at the same path, so they also resolve on the host.
+    mapfile -t libraries < <(
+      for vdf in "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" \
+                 "$sandbox/.local/share/Steam/steamapps/libraryfolders.vdf"; do
+        [ -f "$vdf" ] && ${pkgs.gnused}/bin/sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$vdf"
+      done
+    )
+
+    # Prints steamapps/common/<dir> of the first library that has steamapps/common/<dir>/<file>.
+    find_tool() {
+      local library
+      for library in "''${libraries[@]}"; do
+        if [ -e "$library/steamapps/common/$1/$2" ]; then
+          echo "$library/steamapps/common/$1"
+          return
+        fi
+      done
+    }
+
+    link() {
+      if [ "$(readlink "$1")" != "$2" ]; then
+        ln -sfn "$2" "$1"
+        echo "$1 -> $2"
+      fi
+    }
+
+    steamvr="$(find_tool SteamVR steamxr_linux64.json)"
+    if [ -n "$steamvr" ]; then
+      mkdir -p "$sandbox/.config/openxr/1"
+      link "$sandbox/.config/openxr/1/active_runtime.json" "$steamvr/steamxr_linux64.json"
+      if [ -f "$steamvr/steamxr_linux32.json" ]; then
+        link "$sandbox/.config/openxr/1/active_runtime.i686.json" "$steamvr/steamxr_linux32.json"
+      fi
+    fi
+
+    # ~/.steam/bin -> ~/.steam/bin32 in the sandbox's home; bin32 is an absolute link into the
+    # granted ~/.local/share/Steam. Only fill in a missing (or dangling) steam-runtime: the old
+    # client layout (ubuntu12_32) ships a real one.
+    legacy="$(find_tool LegacySteamRuntime steam-runtime/run.sh)"
+    bin32="$(readlink "$sandbox/.steam/bin32")"
+    if [ -n "$legacy" ] && [ -d "$bin32" ] && [ ! -e "$bin32/steam-runtime" ]; then
+      link "$bin32/steam-runtime" "$legacy/steam-runtime"
+    fi
+  '';
+
+  # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
+  # the headset's audio through udev as a USB device. The Index's speakers are DisplayPort audio on
+  # the GPU, so that never matches, and game audio stays on the desktop output (TV/receiver).
+  # PipeWire names HDMI/DP sinks after the connected display ("… [Index HMD]"), so this does the
+  # switch itself: while SteamVR's compositor runs, the headset sink is the default; afterwards the
+  # previous default comes back, unless another output was picked by hand in the meantime.
+  steamvr-hmd-audio = pkgs.writeShellScript "steamvr-hmd-audio" ''
+    PATH=${lib.makeBinPath [ pkgs.pulseaudio pkgs.pipewire pkgs.gawk pkgs.gnugrep pkgs.coreutils ]}
+
+    hmd_sink() {
+      pactl list sinks | awk '/^\tName:/ { n = $2 } /^\tDescription:.*\[Index HMD\]/ { print n; exit }'
+    }
+    configured_sink() {
+      pw-metadata -n default 0 default.configured.audio.sink 2>/dev/null \
+        | grep -o '"name": *"[^"]*"' | cut -d'"' -f4
+    }
+
+    # vrcompositor listens on the abstract socket @/steamvr/VR_CompositorPipe_<vrserver pid>.
+    # Reading /proc/net/unix is nearly free; a pgrep every 2 s costs ~1% of a core around the clock.
+    compositor_running() {
+      grep -q '@/steamvr/VR_CompositorPipe_' /proc/net/unix
+    }
+
+    # Don't touch the headset's audio right away. On 2026-12-28 the switch landed 0.4 s after
+    # SteamVR took the display, the headset dropped off DisplayPort a second later, and SteamVR
+    # failed with -203. Switching 11 minutes into a session was fine. So wait for the sink to have
+    # been there for five checks (~10 s) after the compositor starts.
+    mirror=${lib.boolToString cfg.steamvrAudioMirror}
+    in_vr= saved= switched= seen=0 mirrored=
+    while sleep 2; do
+      if compositor_running; then
+        if [ -z "$in_vr" ] && sink="$(hmd_sink)" && [ -n "$sink" ]; then
+          seen=$((seen + 1))
+        else
+          seen=0
+        fi
+        if [ -z "$in_vr" ] && [ "$seen" -ge 5 ]; then
+          in_vr=1
+          saved="$(configured_sink)"
+          if [ "$saved" != "$sink" ] && pactl set-default-sink "$sink"; then
+            switched="$sink"
+            echo "SteamVR running: default sink $saved -> $sink"
+            if [ "$mirror" = true ] && [ -n "$saved" ]; then
+              # Link the headset sink's monitor straight to the previous default's inputs. Plain
+              # port links add no buffering, and unlike a loopback stream EasyEffects (which grabs
+              # every output stream) can't pull the copy through its filter chain.
+              for ch in FL FR; do pw-link "$sink:monitor_$ch" "$saved:playback_$ch"; done
+              mirrored="$saved"
+              echo "Mirroring headset audio to $saved"
+            fi
+          fi
+        fi
+      else
+        if [ -n "$mirrored" ]; then
+          for ch in FL FR; do pw-link -d "$switched:monitor_$ch" "$mirrored:playback_$ch"; done
+          mirrored=
+        fi
+        if [ -n "$switched" ] && [ -n "$saved" ] && [ "$(configured_sink)" = "$switched" ]; then
+          pactl set-default-sink "$saved" && echo "SteamVR exited: default sink back to $saved"
+        fi
+        in_vr= saved= switched= seen=0
+      fi
+    done
+  '';
+
   flatpak-sync-nvidia-gl = pkgs.writeShellScript "flatpak-sync-nvidia-gl" ''
     # Get host NVIDIA driver version
     DRIVER_VERSION=$(cat /sys/module/nvidia/version 2>/dev/null || true)
@@ -55,6 +184,10 @@ let
 in {
   options.nixcfg.programs.flatpak = {
     enable = lib.mkEnableOption "Flatpak with Steam and SteamVR support";
+    steamvrAudioMirror = lib.mkEnableOption ''
+      copying the VR headset's audio to the desktop's previous default output (TV, speakers)
+      while SteamVR runs, so people watching can hear. The copy has whatever delay that output
+      chain adds (TV, receiver), and the player hears it too through the open-ear speakers'';
   };
   config = lib.mkIf cfg.enable {
     services.flatpak = {
@@ -82,6 +215,12 @@ in {
               # flathub/com.valvesoftware.Steam#1592
               "host-root:ro"
             ];
+          };
+          # Big Picture's network indicator queries NetworkManager over the system bus. The
+          # Flathub manifest only allows UPower/UDisks2, so without this it shows "no network"
+          # (crossed-out Wi-Fi) even while the client is logged in.
+          "System Bus Policy" = {
+            "org.freedesktop.NetworkManager" = "talk";
           };
           Environment = {
             FLATPAK_STEAM_XDG_DIRS_PREFIX = "~";
@@ -135,6 +274,36 @@ touch "$HOME/.local/share/Steam/.gamescope-exit"
 SCRIPT
         chmod +x "$HOME/.local/bin/steamos-session-select"
       '';
+
+      # Run at login, and again whenever Steam rewrites libraryfolders.vdf (a tool installed,
+      # moved or uninstalled). A path that doesn't exist yet is watched through its parent.
+      systemd.user.services.steamvr-runtime-links = {
+        Unit.Description = "Keep SteamVR's OpenXR runtime and Legacy Steam Runtime links current";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${steamvr-runtime-links}";
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+      systemd.user.services.steamvr-hmd-audio = {
+        Unit = {
+          Description = "Use the VR headset as the default audio output while SteamVR runs";
+          After = [ "pipewire-pulse.service" "wireplumber.service" ];
+        };
+        Service = {
+          ExecStart = "${steamvr-hmd-audio}";
+          Restart = "on-failure";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
+      systemd.user.paths.steamvr-runtime-links = {
+        Unit.Description = "Watch Steam library folders for SteamVR and the Legacy Steam Runtime";
+        Path.PathChanged = [
+          "%h/.local/share/Steam/steamapps/libraryfolders.vdf"
+          "%h/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf"
+        ];
+        Install.WantedBy = [ "default.target" ];
+      };
     };
 
     xdg.portal = {
