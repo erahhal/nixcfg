@@ -1,5 +1,8 @@
-# Two networks: the house LAN on the 10GbE port, and the cable between the two
-# machines on ConnectX-7.
+# Two networks: the house LAN, on WiFi or the 10GbE port (NetworkManager), and
+# the cable between the two machines on ConnectX-7 (networkd).
+#
+# The WiFi password is not in this repo. The install copies the installer's own
+# saved connection into /etc/NetworkManager/system-connections.
 { linkAddress, ... }:
 let
   # EACH QSFP PORT IS TWO INTERFACES (one per PCIe path, ~100Gb/s each), so
@@ -29,19 +32,21 @@ in
       # Nothing is on this cable but the other machine.
       trustedInterfaces = linkInterfaces;
     };
+    networkmanager = {
+      enable = true;
+      unmanaged = map (i: "interface-name:${i}") linkInterfaces;
+      # Servers: power saving adds a tenth of a second or more to replies.
+      wifi.powersave = false;
+    };
   };
 
   systemd.network = {
     enable = true;
-    wait-online.anyInterface = true;
+    # networkd only has the cable; NetworkManager-wait-online covers the LAN.
+    wait-online.enable = false;
     networks = {
       "10-link-a" = link "enp1" 200;
       "10-link-b" = link "enP2p1" 201;
-      "30-lan" = {
-        # Physical ports only: podman's veths are "ether" too.
-        matchConfig = { Type = "ether"; Kind = "!*"; };
-        networkConfig.DHCP = "yes";
-      };
     };
   };
 
