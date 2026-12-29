@@ -45,6 +45,19 @@ in {
           "bluez5.hfphsp-backend" = "native";
         };
       };
+
+      # Games with FMOD Ex (Unity: Gang Beasts...) don't use the default sink. They ask for the
+      # first one in the list, here projectM's capture sink or an unused output, so they are
+      # silent. Drop the request and they follow the default like everything else. This has to be
+      # stream.rules: pulse.rules are applied before the requested sink is set.
+      extraConfig.pipewire-pulse."50-fmod-default-sink" = {
+        "stream.rules" = [
+          {
+            matches = [ { "application.name" = "FMOD Ex App"; } ];
+            actions.update-props."target.object" = null;
+          }
+        ];
+      };
     };
 
     environment.systemPackages = with pkgs; [
