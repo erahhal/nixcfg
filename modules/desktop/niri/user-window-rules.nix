@@ -36,15 +36,27 @@ in
       # game then saved the tiled size as its resolution. Made fullscreen, it takes the output
       # size.
       { matches = [{ app-id = "^UDKGame-Linux$"; }]; open-fullscreen = true; }
+      # Cogs starts windowed and has no fullscreen setting, but follows the size niri gives it.
+      { matches = [{ app-id = "^Cogs\\.x86_64$"; }]; open-fullscreen = true; }
       {
         matches = [
           { app-id = "steam"; }
           { app-id = "com.valvesoftware.Steam"; }
         ];
+        excludes = [{ app-id = "^steam_proton$"; }];
         open-maximized = true;
         open-focused = true;
         open-on-workspace = "ten";
         default-column-width = { proportion = 1.0; };
+      }
+      # What Steam runs to set up a Windows game (redistributables, EA app...): a stream of mostly
+      # 1x1 windows that come and go in a second. Tiled, each one scrolled the view away from Steam.
+      # Floating and unfocused they stay behind Big Picture.
+      {
+        matches = [{ app-id = "^steam_proton$"; }];
+        open-floating = true;
+        open-focused = false;
+        open-on-workspace = "ten";
       }
     ];
   };
