@@ -85,20 +85,22 @@
       # scale 1.8 came out as two arrows around an unreadable sliver. Every X11
       # GTK app is affected, at GDK_SCALE=1 too. Upstream fixed it the day after
       # 0.8.3 (Supreeeme/xwayland-satellite#448, the first commit after the
-      # tag). The version gate drops the patch once a newer release ships it.
-      xwayland-satellite =
-        if prev.xwayland-satellite.version == "0.8.3" then
-          prev.xwayland-satellite.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [
-              (final.fetchpatch {
-                name = "xwayland-satellite-round-up-popup-size.patch";
-                url = "https://github.com/Supreeeme/xwayland-satellite/commit/63cdf17f17b4ee231ef862690048549f218e8e0e.patch";
-                hash = "sha256-S8CGCP7HIqyJd+eiiUxfV9fEOZummbd4AkwpnobR8wg=";
-              })
-            ];
+      # tag). The version gate drops that patch once a newer release ships it.
+      #
+      # It also drops a fullscreen request that arrives between mapping a window and creating its
+      # toplevel ("Tried to set window without role fullscreen"), so games lose a race and open
+      # tiled now and then (Factorio did). Not fixed upstream as of 2026-12-28 (fbeec71), so this
+      # one has no version gate: when it stops applying, check whether upstream has fixed it.
+      xwayland-satellite = prev.xwayland-satellite.overrideAttrs (old: {
+        patches =
+          (old.patches or [ ])
+          ++ final.lib.optional (prev.xwayland-satellite.version == "0.8.3") (final.fetchpatch {
+            name = "xwayland-satellite-round-up-popup-size.patch";
+            url = "https://github.com/Supreeeme/xwayland-satellite/commit/63cdf17f17b4ee231ef862690048549f218e8e0e.patch";
+            hash = "sha256-S8CGCP7HIqyJd+eiiUxfV9fEOZummbd4AkwpnobR8wg=";
           })
-        else
-          prev.xwayland-satellite;
+          ++ [ ../../../overlays/xwayland-satellite-early-fullscreen.patch ];
+      });
 
       # Fix gamescope 3.16.22 swapchain handling for Wayland compositors:
       # 1) vulkan_remake_swapchain() re-queries surface capabilities (stale

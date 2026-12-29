@@ -1,0 +1,137 @@
+Keep fullscreen requests that arrive before the toplevel exists
+
+A client can ask for fullscreen (_NET_WM_STATE) after its window is mapped but before Xwayland
+has associated a surface with it. The window has no role yet, so the request was dropped with
+"Tried to set window without role fullscreen", and the window opened tiled. Remember it and
+apply it when the toplevel is created.
+
+diff --git a/src/server/mod.rs b/src/server/mod.rs
+index 47f4edc..7cc0af6 100644
+--- a/src/server/mod.rs
++++ b/src/server/mod.rs
+@@ -132,6 +132,8 @@ struct WindowData {
+     attrs: WindowAttributes,
+     output_offset: WindowOutputOffset,
+     activation_token: Option<String>,
++    /// Fullscreen was requested after the window was mapped, but before its toplevel was created.
++    pending_fullscreen: bool,
+ }
+ 
+ impl WindowData {
+@@ -146,6 +148,7 @@ impl WindowData {
+             },
+             output_offset: WindowOutputOffset::default(),
+             activation_token,
++            pending_fullscreen: false,
+         }
+     }
+ 
+@@ -1180,6 +1183,7 @@ impl<S: X11Selection + 'static> InnerServerState<S> {
+                 self.last_hovered.take();
+             }
+             win.mapped = false;
++            win.pending_fullscreen = false;
+         }
+ 
+         if let Ok(mut role) = self.world.remove_one::<SurfaceRole>(entity.unwrap()) {
+@@ -1204,8 +1208,22 @@ impl<S: X11Selection + 'static> InnerServerState<S> {
+             return;
+         };
+ 
++        use crate::xstate::SetState;
++
+         let Some(role) = data.get::<&SurfaceRole>() else {
+-            warn!("Tried to set window without role fullscreen: {window:?}");
++            // The role is only created once Xwayland has associated a surface with the window.
++            // Clients can get their request in before that, so keep it for create_role_window.
++            let mut win = data.get::<&mut WindowData>().unwrap();
++            if win.mapped {
++                debug!("deferring fullscreen request ({state:?}) for {window:?}");
++                win.pending_fullscreen = match state {
++                    SetState::Add => true,
++                    SetState::Remove => false,
++                    SetState::Toggle => !win.pending_fullscreen,
++                };
++            } else {
++                warn!("Tried to set unmapped window without role fullscreen: {window:?}");
++            }
+             return;
+         };
+ 
+@@ -1214,7 +1232,6 @@ impl<S: X11Selection + 'static> InnerServerState<S> {
+             return;
+         };
+ 
+-        use crate::xstate::SetState;
+         match state {
+             SetState::Add => toplevel.toplevel.set_fullscreen(None),
+             SetState::Remove => toplevel.toplevel.unset_fullscreen(),
+@@ -1412,7 +1429,8 @@ impl<S: X11Selection + 'static> InnerServerState<S> {
+ 
+             xdg_surface = self.xdg_wm_base.get_xdg_surface(&surface, &self.qh, entity);
+ 
+-            let window_data = data.get::<&WindowData>().unwrap();
++            let mut window_data = data.get::<&mut WindowData>().unwrap();
++            fullscreen |= std::mem::take(&mut window_data.pending_fullscreen);
+             if window_data.attrs.role.is_popup() {
+                 popup_for = self.last_hovered.or(self.last_focused_toplevel);
+             }
+diff --git a/src/server/tests.rs b/src/server/tests.rs
+index 440e919..a23bf19 100644
+--- a/src/server/tests.rs
++++ b/src/server/tests.rs
+@@ -1281,6 +1281,54 @@ fn override_redirect_window_after_toplevel_close() {
+     )
+ }
+ 
++#[test]
++fn fullscreen_before_toplevel_created() {
++    let (mut f, comp) = TestFixture::new_with_compositor();
++
++    for (raw, requests, expected) in [
++        (1, &[SetState::Add][..], true),
++        (2, &[SetState::Toggle][..], true),
++        (3, &[SetState::Add, SetState::Remove][..], false),
++    ] {
++        let win = Window::new(raw);
++        let (buffer, surface) = comp.create_surface();
++        f.new_window(
++            win,
++            false,
++            WindowData {
++                mapped: true,
++                dims: WindowDims {
++                    x: 0,
++                    y: 0,
++                    width: 50,
++                    height: 50,
++                },
++                fullscreen: false,
++            },
++        );
++
++        // The window is mapped, but has no surface associated with it yet.
++        f.satellite.map_window(win);
++        for request in requests {
++            f.satellite.set_fullscreen(win, *request);
++        }
++
++        f.map_window(&comp, win, &surface.obj, &buffer);
++        f.run();
++        let id = f.check_new_surface();
++        f.run();
++
++        let data = f.testwl.get_surface_data(id).unwrap();
++        assert_eq!(
++            data.toplevel()
++                .states
++                .contains(&xdg_toplevel::State::Fullscreen),
++            expected,
++            "wrong state after {requests:?}"
++        );
++    }
++}
++
+ #[test]
+ fn fullscreen() {
+     let (mut f, comp) = TestFixture::new_with_compositor();
