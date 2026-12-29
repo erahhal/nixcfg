@@ -90,7 +90,7 @@ let userParams = config.hostParams.user; in
     msr-tools
     fastfetch
     nethogs
-    (broken netwatch) # `sudo netwatch` for capture/eBPF; no setcap wrapper: NixOS makes caps ambient and netwatch execs PATH-resolved helpers
+    netwatch # `sudo netwatch` for capture/eBPF; no setcap wrapper: NixOS makes caps ambient and netwatch execs PATH-resolved helpers
     networkmanager
     nh
     nix
@@ -101,7 +101,7 @@ let userParams = config.hostParams.user; in
     nix-index
     nvd
     nvme-cli
-    nvtopPackages.full
+    nvtop
     openssl
     p7zip
     parted
