@@ -116,6 +116,16 @@ let
     done
   '';
 
+  # Applies steamCompatTools to Steam's config. Steam keeps config.vdf in memory and overwrites it,
+  # so wait until no client is left (pidwait succeeds when it had something to wait for).
+  steam-compat-tools = pkgs.writeShellScript "steam-compat-tools" ''
+    config="$HOME/.local/share/Steam/config/config.vdf"
+    while ${pkgs.procps}/bin/pidwait -x steam; do :; done
+    [ -f "$config" ] || exit 0
+    exec ${pkgs.python3}/bin/python3 ${./steam-compat-tools.py} "$config" \
+      ${lib.escapeShellArg (builtins.toJSON cfg.steamCompatTools)}
+  '';
+
   # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
   # the headset's audio through udev as a USB device. The Index's speakers are DisplayPort audio on
   # the GPU, so that never matches, and game audio stays on the desktop output (TV/receiver).
@@ -223,6 +233,21 @@ in {
       copying the VR headset's audio to the desktop's previous default output (TV, speakers)
       while SteamVR runs, so people watching can hear. The copy has whatever delay that output
       chain adds (TV, receiver), and the player hears it too through the open-ear speakers'';
+    steamCompatTools = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      description = ''
+        Steam app IDs whose default is broken, and the compatibility tool to give them. Only fills
+        in games with no tool chosen in Steam. "proton-stable" is Valve's current stable Proton.'';
+      default = {
+        # LIMBO: Valve recommends the native runtime, so Steam doesn't use Proton, but the store
+        # doesn't list Linux, so Steam installs the Windows files and runs limbo.exe directly
+        # ("cannot execute binary file").
+        "48000" = "proton-stable";
+        # Epistory: the Linux build is an older one (Unity 5) that crashes while loading. The
+        # Windows build is newer (Unity 2021) and works.
+        "398850" = "proton-stable";
+      };
+    };
   };
   config = lib.mkIf cfg.enable {
     services.flatpak = {
@@ -265,6 +290,11 @@ in {
             STEAM_DISABLE_BROWSER_SANDBOX_FOR_CEF_SUBPROCESSES = "1";
             STEAM_EXTRA_COMPAT_TOOLS_PATHS = "${pkgs.proton-ge-bin.steamcompattool}";
             PATH = "/app/bin:/app/utils/bin:/usr/bin:/home/${userParams.username}/.local/bin";
+            # Since 2.41 glibc refuses to dlopen() libraries marked as needing an executable stack
+            # ("cannot enable executable stack as shared object requires"). Old native games ship
+            # some, mostly FMOD: Superliminal and Epistory lose their sound.
+            # 2 allows them again, as glibc did before.
+            GLIBC_TUNABLES = "glibc.rtld.execstack=2";
           } // lib.optionalAttrs hasNvidia {
             __NV_PRIME_RENDER_OFFLOAD = "1";
             __NV_PRIME_RENDER_OFFLOAD_PROVIDER = "NVIDIA-G0";
@@ -323,6 +353,17 @@ SCRIPT
           Type = "oneshot";
           ExecStart = "${steamvr-runtime-links}";
         };
+        Install.WantedBy = [ "default.target" ];
+      };
+      # Run at login, and again whenever Steam writes its config (including its first run).
+      systemd.user.services.steam-compat-tools = {
+        Unit.Description = "Give Steam games with a broken default a compatibility tool";
+        Service.ExecStart = "${steam-compat-tools}";
+        Install.WantedBy = [ "default.target" ];
+      };
+      systemd.user.paths.steam-compat-tools = {
+        Unit.Description = "Watch Steam's config";
+        Path.PathChanged = "%h/.local/share/Steam/config/config.vdf";
         Install.WantedBy = [ "default.target" ];
       };
       systemd.user.services.steamvr-hmd-audio = {
