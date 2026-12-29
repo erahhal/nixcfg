@@ -142,6 +142,11 @@ in
         scale = 2.666667;
         variable-refresh-rate = true;
       };
+      # The NVIDIA driver's made-up EDID (640x480), seen on the Valve Index's DisplayPort when the
+      # headset is plugged in but its own EDID can't be read. niri would extend the desktop onto it.
+      # Only matches the made-up name: turning the Index itself off would withdraw its DRM lease
+      # from SteamVR.
+      "Nvidia 0x0000 Unknown".enable = false;
       "Yamaha Corporation - RX-A2A" = {
         mode = { width = 3840; height = 2160; };
         scale = 2.666667;
