@@ -1,6 +1,9 @@
 { lib, ... }:
 
 {
+  # The GNOME (gcr) SSH agent offers every key that has a .pub file beside it, and ssh tries the
+  # agent's keys first. Only the TuringTestTwister key has one (agenix installs both halves), so
+  # plain github.com logged in as TuringTestTwister. IdentitiesOnly limits each host to its own key.
   home.activation.updateGitConfig = lib.hm.dag.entryAfter [ "installPackages" ] ''
       CONFIG_FILE="$HOME/.ssh/config"
       touch $CONFIG_FILE
@@ -10,14 +13,16 @@
       END_MARKER="## END: Extra Git config from Nix home-manager"
 
       # The desired configuration content (without markers)
-      DESIRED_CONTENT="Host erahhal-github
+      DESIRED_CONTENT="Host github.com erahhal-github
           HostName github.com
           User git
           IdentityFile ~/.ssh/id_rsa
+          IdentitiesOnly yes
       Host turingtesttwister-github
           HostName github.com
           User git
           IdentityFile ~/.ssh/id_rsa_turing_test_twister
+          IdentitiesOnly yes
       Host knot.homefree.host
           Port 2222
           User homefree.tngl.sh"
