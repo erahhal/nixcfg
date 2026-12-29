@@ -81,6 +81,41 @@ let
     fi
   '';
 
+  # The Steam overlay has two halves that must come from the same client build:
+  # gameoverlayrenderer.so, which Steam preloads into games from its client directory, and
+  # steamoverlayvulkanlayer.so, which the Vulkan loader finds through the implicit-layer
+  # manifests Steam writes to ~/.local/share/vulkan/implicit_layer.d in the sandbox. Steam writes
+  # those manifests only when they're missing, so after the client moved from ubuntu12_{32,64} to
+  # steamrt{32,64} they kept loading the old layer, and native Vulkan games crash in the overlay
+  # at startup (The Talos Principle; ValveSoftware/steam-for-linux#13921). This points each
+  # manifest at the directory steam.sh runs the client from: steamrt64, unless
+  # .steam-disable-steamrt64-client exists. library_path is the sandbox's path into the granted
+  # ~/.local/share/Steam, which is the same on the host.
+  steam-vulkan-layers = pkgs.writeShellScript "steam-vulkan-layers" ''
+    PATH=${lib.makeBinPath [ pkgs.jq pkgs.coreutils ]}
+    shopt -s nullglob
+    for manifest in "$HOME/.var/app/com.valvesoftware.Steam/.local/share/vulkan/implicit_layer.d"/steam*.json; do
+      lib="$(jq -r '.layer.library_path // empty' "$manifest")" || continue
+      dir="$(dirname "$lib")"
+      root="$(dirname "$dir")"
+      case "$(basename "$dir")" in
+        ubuntu12_32 | steamrt32) bits=32 ;;
+        ubuntu12_64 | steamrt64) bits=64 ;;
+        *) continue ;;
+      esac
+      if [ -e "$root/.steam-disable-steamrt64-client" ] || [ ! -x "$root/steamrt64/steam" ]; then
+        want="$root/ubuntu12_$bits/$(basename "$lib")"
+      else
+        want="$root/steamrt$bits/$(basename "$lib")"
+      fi
+      if [ "$lib" != "$want" ] && [ -e "$want" ]; then
+        jq --tab --arg p "$want" '.layer.library_path = $p' "$manifest" > "$manifest.tmp" \
+          && mv "$manifest.tmp" "$manifest" \
+          && echo "$manifest: $lib -> $want"
+      fi
+    done
+  '';
+
   # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
   # the headset's audio through udev as a USB device. The Index's speakers are DisplayPort audio on
   # the GPU, so that never matches, and game audio stays on the desktop output (TV/receiver).
@@ -238,6 +273,11 @@ in {
             # -cef-force-gpu flag handles CEF GPU rendering separately.
             __GLX_VENDOR_LIBRARY_NAME = "nvidia";
             __VK_LAYER_NV_optimus = "";
+            # The driver caps each game's shader cache at 1 GiB and prunes it even with the
+            # __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1 Steam sets, so big games (UE5: Black Myth
+            # Wukong filled exactly 1 GiB on its first run) recompile shaders on every launch
+            # (ValveSoftware/steam-for-linux#11392). Steam doesn't set a size; games inherit this.
+            __GL_SHADER_DISK_CACHE_SIZE = "10737418240";
           };
         };
       };
@@ -301,6 +341,25 @@ SCRIPT
         Path.PathChanged = [
           "%h/.local/share/Steam/steamapps/libraryfolders.vdf"
           "%h/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf"
+        ];
+        Install.WantedBy = [ "default.target" ];
+      };
+
+      # Run at login, when Steam writes a layer manifest, and when the client it runs changes.
+      systemd.user.services.steam-vulkan-layers = {
+        Unit.Description = "Point Steam's Vulkan layer manifests at the client Steam runs";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${steam-vulkan-layers}";
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+      systemd.user.paths.steam-vulkan-layers = {
+        Unit.Description = "Watch Steam's Vulkan layer manifests and client directory";
+        Path.PathChanged = [
+          "%h/.var/app/com.valvesoftware.Steam/.local/share/vulkan/implicit_layer.d"
+          "%h/.local/share/Steam/steamrt64/steam"
+          "%h/.local/share/Steam/.steam-disable-steamrt64-client"
         ];
         Install.WantedBy = [ "default.target" ];
       };
