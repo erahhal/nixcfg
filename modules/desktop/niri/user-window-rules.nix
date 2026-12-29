@@ -31,6 +31,11 @@ in
       { matches = [{ app-id = "Joplin$"; }]; open-on-workspace = "nine"; default-column-width = { proportion = 1.0; }; }
       { matches = [{ app-id = "joplin$"; }]; open-on-workspace = "nine"; default-column-width = { proportion = 1.0; }; }
       { matches = [{ app-id = "joplin-app-desktop$"; }]; open-on-workspace = "nine"; default-column-width = { proportion = 1.0; }; }
+      # Unreal Engine 3 Linux ports (Antichamber...) never ask for fullscreen: their "Fullscreen"
+      # is a fixed-size window of the saved ResX x ResY, so niri tiled it below the bar, and the
+      # game then saved the tiled size as its resolution. Made fullscreen, it takes the output
+      # size.
+      { matches = [{ app-id = "^UDKGame-Linux$"; }]; open-fullscreen = true; }
       {
         matches = [
           { app-id = "steam"; }
