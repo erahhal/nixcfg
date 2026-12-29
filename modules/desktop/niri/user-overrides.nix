@@ -1,5 +1,7 @@
 { config, ... }:
 {
+  imports = [ ./xwayland-tray.nix ];
+
   nixcfg-niri.desktop.weather = {
     location = config.hostParams.desktop.location;
     coordinates = config.hostParams.desktop.coordinates;
