@@ -38,6 +38,9 @@
       waybarSimple = true;
       dmsLockProgram = "hyprlock";
 
+      # Not needed for a TV, and it puts a virtual device between every app and the speakers.
+      easyeffects.enable = false;
+
       startupWorkspace = "ten";
       # Keep the named workspaces on the laptop panel regardless of what's docked.
       workspaceOutput = "eDP-1";

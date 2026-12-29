@@ -1,4 +1,4 @@
-{ broken, config, pkgs, ... }:
+{ broken, config, lib, pkgs, ... }:
 
 let
   userParams = config.hostParams.user;
@@ -586,9 +586,6 @@ in
         qdirstat
         kdePackages.filelight
 
-        ## audio
-        easyeffects
-
         # Browsers — firefox managed via programs.firefox below
         # librewolf-wayland
 
@@ -723,7 +720,7 @@ in
         # nixpkgs-windsurf.windsurf
         devin-desktop # formerly windsurf
         code-cursor
-      ];
+      ] ++ lib.optional config.hostParams.desktop.easyeffects.enable easyeffects;
     };
 
     # ---------------------------------------------------------------------------
