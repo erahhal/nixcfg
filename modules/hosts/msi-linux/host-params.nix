@@ -18,6 +18,7 @@
 
     system = {
       hostName = "msi-linux";
+      windowsBootEntry.enable = false;
     };
 
     containers = {

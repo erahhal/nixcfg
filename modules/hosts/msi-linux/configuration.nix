@@ -88,6 +88,14 @@
       # are copied onto this ESP instead (sync-windows-boot-manager below), where systemd-boot's
       # built-in "Windows Boot Manager" entry finds them; the firmware verifies bootmgfw.efi
       # against Microsoft's keys in db.
+      #
+      # With hostParams.system.windowsBootEntry off, hide that entry but leave the files alone.
+      # auto-entries covers only systems systemd-boot finds by itself, not the NixOS generations
+      # or "Reboot Into Firmware Interface". NixOS has no option for it, but rewrites loader.conf
+      # just before running this, so turning the entry back on needs no cleanup.
+      extraInstallCommands = lib.mkIf (!config.hostParams.system.windowsBootEntry.enable) ''
+        echo "auto-entries no" >> /boot/loader/loader.conf
+      '';
     };
 
     efi = {
@@ -243,7 +251,7 @@
     let
       windowsEsp = "/dev/disk/by-partuuid/5cb2ea4c-1d81-446a-9d55-5102a677f9fc";
     in
-    {
+    lib.mkIf config.hostParams.system.windowsBootEntry.enable {
       description = "Copy Windows Boot Manager from the Windows ESP to /boot";
       wantedBy = [ "multi-user.target" ];
       unitConfig = {

@@ -37,6 +37,15 @@
         default = false;
         description = "Charge battery to full on thinkpads";
       };
+
+      windowsBootEntry.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Show Windows in the systemd-boot menu, on a machine that dual-boots it. Only msi-linux
+          implements this. When off, Windows can still be started from the firmware's boot menu.
+        '';
+      };
     };
 
     user = {
