@@ -2,7 +2,7 @@
 # a fast card or an x86 Python stack (ComfyUI, images, speech).
 #
 # The catalog's speeds and floors are logistikon's, not these machines'.
-{ ... }:
+{ config, lib, ... }:
 {
   services.genai-server = {
     enable = true;
@@ -15,10 +15,11 @@
       cudaCapabilities = [ "12.1" ];
     };
 
-    # Only what the two machines are tested with. Their real job is one 1M-token
-    # model across both, served outside this stack; whatever is listed here is
-    # also downloaded at boot.
-    llamaSwap.only = [ "gptoss-120b" ];
+    # DeepSeek (./ds41.nix) fills both machines, and only veriton-1's llama-swap
+    # knows when it is loaded. So veriton-2 serves nothing itself: a model
+    # loaded there beside it would run the machine out of memory. veriton-1
+    # keeps one that it swaps with. Whatever is listed is downloaded at boot.
+    llamaSwap.only = lib.optional (config.networking.hostName == "veriton-1") "gptoss-120b";
 
     # Try the archive on the HomeFree box before the internet. It answers once
     # this machine's address is in the GenAI Archive app's allowed list, and

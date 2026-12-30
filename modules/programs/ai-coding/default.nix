@@ -103,8 +103,15 @@ let
   ## itself and excluding any its hardware
   ## floors skip. Off that box the flake's shipped catalog is the truth.
   hostGenaiModels = config.services.genai-server.harnessModels or { };
+  ##
+  ## Plus what only the veritons run. "The exact served set" of the box in
+  ## front of you is not the fleet's: DeepSeek V4.1 takes both of them, so
+  ## logistikon's own list leaves it out though the controller routes to it.
   genaiModels =
-    if hostGenaiModels != { } then hostGenaiModels
+    if hostGenaiModels != { }
+    then lib.getAttrs [ "deepseek41-748b-a16b" "deepseek41-748b-a16b-uc" ]
+           inputs.genai-server.lib.harnessModels
+         // hostGenaiModels
     else inputs.genai-server.lib.harnessModels;
   orCfg = userParams.openrouter;
   username = userParams.username;
