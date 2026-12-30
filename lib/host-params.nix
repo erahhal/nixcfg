@@ -768,7 +768,7 @@
     aiCoding = {
       localModel = lib.mkOption {
         type = lib.types.str;
-        default = "qwen38-125b-a6b-q5-uc-512k";
+        default = "deepseek41-748b-a16b-uc";
         example = "qwen38-27b-224k";
         description = ''
           The model every `*-local` harness reaches for when none is given:
@@ -794,7 +794,13 @@
           quietly getting the old value while the box that needed the setting
           least was the only one with it.
 
-          `qwen38-125b-a6b-q5-uc-512k` SINCE 2026-12-15: the entry below at
+          `deepseek41-748b-a16b-uc` SINCE 2026-12-30: DeepSeek V4.1 across the
+          two veritons, 1M window, the uncensored name of the engine that also
+          serves `deepseek41-748b-a16b`. It leaves logistikon's card and RAM
+          free, and costs a minute to load when veriton-1 has swapped it out.
+          `claudeCompactAtModels` has its compaction point.
+
+          `qwen38-125b-a6b-q5-uc-512k` FROM 2026-12-15: the entry below at
           half the window, YaRN 2 and 524288 positions, for ~6GiB less pinned
           RAM. Strata pins the whole window's K/V at load whatever the
           conversation uses, and on 2026-12-14 the box ran out of RAM again
@@ -958,6 +964,9 @@
         default = {
           qwen38-125b-a6b-q5-1m = 0; qwen38-125b-a6b-q5-uc-1m = 0;
           qwen38-125b-a6b-q5-uc-512k = 0;
+          ## Half its window. Reading runs at ~2.2k tok/s, so a conversation
+          ## whose cache is lost costs 4 minutes to re-read here and 8 at 1M.
+          deepseek41-748b-a16b = 524288; deepseek41-748b-a16b-uc = 524288;
         };
         example = { qwen38-125b-a6b-q5-1m = 524288; };
         description = ''
