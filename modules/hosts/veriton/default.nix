@@ -11,6 +11,7 @@ in
     ./disk-config.nix
     ./networking.nix
     ./genai.nix
+    ./terminal.nix
   ];
 
   system.stateVersion = "26.11";

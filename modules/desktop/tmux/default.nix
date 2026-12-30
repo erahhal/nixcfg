@@ -115,7 +115,9 @@ let
   };
   claudeFork = "${tmux-claude-fork}/bin/tmux-claude-fork";
 
-  tmux-conf = pkgs.callPackage ../../../pkgs/tmux-conf {};
+  # Read during evaluation, so a host of another architecture supplies one built
+  # for the evaluating machine (modules/hosts/veriton/terminal.nix).
+  tmux-conf = pkgs.tmux-conf or (pkgs.callPackage ../../../pkgs/tmux-conf {});
   tmuxConfBase = builtins.readFile "${tmux-conf}/.tmux.conf";
   tmuxConfLocal = builtins.readFile "${tmux-conf}/.tmux.conf.local";
   term = if userParams.tty == "kitty" then "xterm-kitty" else "xterm-256color";

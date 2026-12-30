@@ -9,21 +9,29 @@ let
   # nixos-dgx-spark's own nixpkgs; see the input in flake.nix.
   inherit (inputs.nixos-dgx-spark.inputs) nixpkgs;
 
+  logistikon = self.nixosConfigurations.logistikon.config;
+
   mkNode = { hostName, linkAddress }: nixpkgs.lib.nixosSystem {
-    specialArgs = { inherit hostName linkAddress; };
+    specialArgs = {
+      inherit hostName inputs linkAddress;
+      # Name, email and terminal colours are logistikon's, so they live once.
+      terminalUser = logistikon.hostParams.user;
+      terminalColors = logistikon.lib.stylix.colors;
+    };
     modules = [
       { nixpkgs.hostPlatform = "aarch64-linux"; }
       { nixpkgs.overlays = [ inputs.nixos-dgx-spark.overlays.fixes ]; }
       inputs.nixos-dgx-spark.nixosModules.dgx-spark
       inputs.disko.nixosModules.disko
       inputs.genai-server.nixosModules.default
+      inputs.home-manager.nixosModules.home-manager
       ../../modules/hosts/veriton
       # Who the controller's proxy may speak for, which is the same answer on
       # every node. Read from logistikon rather than repeated, because the
       # address in it comes from the private secrets repo.
       {
         services.genai-server.identity = {
-          inherit (self.nixosConfigurations.logistikon.config.services.genai-server.identity)
+          inherit (logistikon.services.genai-server.identity)
             mode userHeader trustedProxies owner admins;
         };
       }
