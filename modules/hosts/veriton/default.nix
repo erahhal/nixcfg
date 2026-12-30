@@ -11,6 +11,7 @@ in
     ./disk-config.nix
     ./networking.nix
     ./genai.nix
+    ./ds41.nix
     ./terminal.nix
   ];
 
