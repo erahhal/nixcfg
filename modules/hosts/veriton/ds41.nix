@@ -26,11 +26,9 @@ in
     };
   };
 
-  # veriton-1 keeps one more model, which it swaps with DeepSeek. veriton-2
-  # serves nothing itself: a model loaded there beside its half of DeepSeek
-  # would run it out of memory. Whatever is listed is downloaded at boot.
+  # Nothing but DeepSeek. veriton-2 serves nothing itself: a model loaded there
+  # beside its half would run it out of memory. veriton-1 had gpt-oss to swap
+  # with, and lost DeepSeek to it whenever logistikon was busy.
   services.genai-server.llamaSwap.only =
-    if leader
-    then [ "deepseek41-748b-a16b" "deepseek41-748b-a16b-uc" "gptoss-120b" ]
-    else [ ];
+    if leader then [ "deepseek41-748b-a16b" "deepseek41-748b-a16b-uc" ] else [ ];
 }
