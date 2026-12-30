@@ -18,7 +18,12 @@ in
   networking.hostName = hostName;
   time.timeZone = "America/Los_Angeles";
 
-  hardware.dgx-spark.enable = true;
+  hardware.dgx-spark = {
+    enable = true;
+    # Uncapped (3003 MHz), some GB10 machines cut their own power during long
+    # prompt reads. Owners report this stops it for little speed.
+    gpuClockCap = 2200;
+  };
   # llama.cpp needs /run/opengl-driver, which no display server turns on here.
   hardware.graphics.enable = true;
 
