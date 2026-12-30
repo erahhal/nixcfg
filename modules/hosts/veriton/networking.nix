@@ -50,6 +50,15 @@ in
     };
   };
 
+  # Answer ARP only on the interface that holds the address. The cable's two
+  # interfaces share one wire, and by default either answers for both. Ordinary
+  # traffic works either way, but RDMA sent to the wrong one is lost, and ds41
+  # stopped with "transport failed" on the first prompt.
+  boot.kernel.sysctl = {
+    "net.ipv4.conf.all.arp_ignore" = 1;
+    "net.ipv4.conf.all.arp_announce" = 2;
+  };
+
   networking.hosts = {
     "192.168.200.1" = [ "veriton-1-link" ];
     "192.168.200.2" = [ "veriton-2-link" ];
