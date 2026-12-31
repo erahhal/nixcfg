@@ -117,10 +117,12 @@ let
   '';
 
   # Applies steamCompatTools to Steam's config. Steam keeps config.vdf in memory and overwrites it,
-  # so wait until no client is left (pidwait succeeds when it had something to wait for).
+  # so wait for the running client to exit. Only for that one: when Steam restarts, the new client is
+  # up before the old one is gone, but doesn't read the file until about a second later. If it does
+  # win that race it writes the file back, which starts this service again for the next exit.
   steam-compat-tools = pkgs.writeShellScript "steam-compat-tools" ''
     config="$HOME/.local/share/Steam/config/config.vdf"
-    while ${pkgs.procps}/bin/pidwait -x steam; do :; done
+    ${pkgs.procps}/bin/pidwait -x steam || true
     [ -f "$config" ] || exit 0
     exec ${pkgs.python3}/bin/python3 ${./steam-compat-tools.py} "$config" \
       ${lib.escapeShellArg (builtins.toJSON cfg.steamCompatTools)}
@@ -246,6 +248,9 @@ in {
         # Epistory: the Linux build is an older one (Unity 5) that crashes while loading. The
         # Windows build is newer (Unity 2021) and works.
         "398850" = "proton-stable";
+        # Portal: the Linux build crashes in its renderer when a level loads, since Valve's update of
+        # May 2025 (ValveSoftware/Source-1-Games#7278).
+        "400" = "proton-stable";
       };
     };
   };
