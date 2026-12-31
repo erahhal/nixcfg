@@ -3,10 +3,11 @@
 --   i        the clip starts at this frame     o  it ends at this one
 --   x        save it: asks for a description, written beside it as .txt
 --   X        choose the dataset (a folder in `root`), or make a new one
+--   P        play the clip over and over, or stop doing so
 --   Ctrl+z   take the last saved clip back     Esc  forget the marks
 --
--- While both marks are set mpv plays between them, over and over, so what is
--- heard and seen is the clip. It is cut again from the file rather than copied:
+-- Marking never moves the picture or the other mark, so a mark can be set again
+-- as often as it takes. The clip is cut again from the file rather than copied:
 -- copying can only begin at a keyframe, often seconds too early, and those
 -- seconds would be learned too.
 local mp, msg, utils = require "mp", require "mp.msg", require "mp.utils"
@@ -52,7 +53,7 @@ local function draw()
         local col = (len < o.short or len > o.long) and "{\\1c&H3DA3E8&}" or "{\\1c&H8FD694&}"
         local note = len < o.short and "  short" or len > o.long and "  long" or ""
         lines[1] = ("%s%.1f s%s{\\1c&HFFFFFF&}   %s - %s"):format(col, len, note, clock(first), clock(last))
-        lines[2] = "{\\fs16}x save    X dataset    Esc forget"
+        lines[2] = "{\\fs16}P play it    x save    X dataset    Esc forget"
     elseif first then
         lines[1] = ("%.1f s from %s"):format(math.max(0, now - first), clock(first))
         lines[2] = "{\\fs16}o ends it here"
@@ -65,17 +66,25 @@ local function draw()
     overlay:update()
 end
 
-local function loop()
+local function loop(on)
     -- The frame after the last one, or the last one is never shown.
-    mp.set_property_native("ab-loop-a", first and last and first or "no")
-    mp.set_property_native("ab-loop-b", first and last and last + frame() or "no")
+    mp.set_property_native("ab-loop-a", on and first or "no")
+    mp.set_property_native("ab-loop-b", on and last + frame() or "no")
     draw()
+end
+
+local function preview()
+    if not first or not last then return mp.osd_message("Mark it first: i where it starts, o where it ends") end
+    if mp.get_property("ab-loop-a") ~= "no" then return loop(false) end
+    loop(true)
+    mp.commandv("seek", first, "absolute+exact")
+    mp.set_property_bool("pause", false)
 end
 
 local function forget()
     first, last = nil, nil
     mp.remove_key_binding("training-forget")
-    loop()
+    loop(false)
 end
 
 local function mark(which)
@@ -83,13 +92,16 @@ local function mark(which)
     if not t then return end
     if which == "first" then
         first = t
+        -- Past the old end: this is the next clip.
         if last and last <= first then last = nil end
     else
+        if first and t <= first then
+            return mp.osd_message("The end has to come after the start (" .. clock(first) .. ")")
+        end
         last = t
-        if first and first >= last then first = nil end
     end
     mp.add_forced_key_binding("ESC", "training-forget", forget)
-    loop()
+    loop(false)
 end
 
 -- ── datasets ──────────────────────────────────────────────────────────────
@@ -280,6 +292,7 @@ end
 
 mp.add_key_binding("i", "clip-start", function() mark("first") end)
 mp.add_key_binding("o", "clip-end", function() mark("last") end)
+mp.add_key_binding("P", "clip-play", preview)
 mp.add_key_binding("x", "clip-save", save)
 mp.add_key_binding("X", "clip-dataset", function() choose() end)
 mp.add_key_binding("Ctrl+z", "clip-undo", take_back)
