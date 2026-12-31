@@ -113,7 +113,7 @@ local function count(dir)
 end
 
 -- A folder is a dataset, unless all it holds is folders: then those are
--- (training/nsfw/<name>).
+-- (training/<group>/<name>).
 local function datasets()
     local top, out = root(), {}
     for _, d in ipairs(utils.readdir(top, "dirs") or {}) do
@@ -142,7 +142,7 @@ end
 
 local function ask_new(after, text)
     input.get({
-        prompt = "New dataset (nsfw/<name> to mark it):", default_text = text or "",
+        prompt = "Name of the new dataset:", default_text = text or "",
         submit = function(name)
             input.terminate()
             name = name:gsub("^%s+", ""):gsub("%s+$", "")
