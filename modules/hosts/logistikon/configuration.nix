@@ -120,6 +120,20 @@
   ## were all units acting on a subsystem that lived on the other machine.
   services.genai-server.role = "node";
 
+  ## Update on the portal's Machines page runs this. The controller only asks:
+  ## it does not know what is run or where this configuration lives. What gets
+  ## installed is main on GitHub, never this checkout, which may hold work in
+  ## progress. Fetched as the user, whose key opens the private inputs.
+  services.genai-server.selfUpdate.command =
+    let user = config.hostParams.user.username; in ''
+      new=$(runuser -u ${user} -- env HOME=/home/${user} \
+        nix --extra-experimental-features 'nix-command flakes' build -L --refresh --no-link --print-out-paths \
+        'git+ssh://git@github.com/erahhal/nixcfg?ref=main#nixosConfigurations.${config.networking.hostName}.config.system.build.toplevel')
+      echo "installing $new"
+      nix-env -p /nix/var/nix/profiles/system --set "$new"
+      "$new/bin/switch-to-configuration" switch
+    '';
+
   ## media-tools moved node-side (it is the engine's front desk: its op
   ## list IS this machine's capability surface), and it needs the TTS
   ## facade for text_to_speech. That facade is NOT a thin router — Piper

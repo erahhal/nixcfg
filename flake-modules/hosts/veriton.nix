@@ -43,4 +43,37 @@ in
     veriton-1 = mkNode { hostName = "veriton-1"; linkAddress = 1; };
     veriton-2 = mkNode { hostName = "veriton-2"; linkAddress = 2; };
   };
+
+  # The same terminal without the machine around it, for when HomeFree manages
+  # the Veritons (nix run .#home-node). Not in homeConfigurations: the entry
+  # already there does not evaluate, and takes any beside it down with it.
+  flake.veritonHome = inputs.home-manager.lib.homeManagerConfiguration {
+    pkgs = import nixpkgs {
+      system = "aarch64-linux";
+      config.allowUnfree = true;
+      # See terminal.nix.
+      overlays = [
+        (_: _: {
+          tmux-conf = inputs.nixpkgs.legacyPackages.x86_64-linux.callPackage ../../pkgs/tmux-conf { };
+        })
+      ];
+    };
+    extraSpecialArgs = {
+      inherit inputs;
+      userParams = logistikon.hostParams.user;
+      terminalUser = logistikon.hostParams.user;
+      terminalColors = logistikon.lib.stylix.colors;
+    };
+    modules = [
+      ../../modules/hosts/veriton/home.nix
+      {
+        home = {
+          inherit (logistikon.hostParams.user) username;
+          homeDirectory = "/home/${logistikon.hostParams.user.username}";
+          # home-manager follows this repo's nixpkgs and the machines' is older.
+          enableNixpkgsReleaseCheck = false;
+        };
+      }
+    ];
+  };
 }
