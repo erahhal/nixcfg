@@ -1,0 +1,56 @@
+Scale relative pointer motion by the display scale, so that games which capture the mouse get the
+speed of the normal pointer. Source changes of
+https://github.com/Supreeeme/xwayland-satellite/pull/420 (without its tests).
+
+diff --git a/src/server/dispatch.rs b/src/server/dispatch.rs
+index 9704f258..e10ba62a 100644
+--- a/src/server/dispatch.rs
++++ b/src/server/dispatch.rs
+@@ -537,7 +537,9 @@ impl<S: X11Selection>
+                     client.get_relative_pointer(&client_pointer, &state.qh, entity)
+                 };
+                 let server = data_init.init(id, entity);
+-                state.world.spawn_at(entity, (server, client));
++                state
++                    .world
++                    .spawn_at(entity, (server, client, PointerEntity(pointer_entity)));
+             }
+             _ => warn!("unhandled relative pointer request: {request:?}"),
+         }
+diff --git a/src/server/event.rs b/src/server/event.rs
+index 37251780..2e865d4b 100644
+--- a/src/server/event.rs
++++ b/src/server/event.rs
+@@ -51,6 +51,9 @@ use wayland_server::protocol::{
+ #[derive(Copy, Clone)]
+ pub(super) struct SurfaceScaleFactor(pub f64);
+ 
++#[derive(Copy, Clone)]
++pub(super) struct PointerEntity(pub Entity);
++
+ #[derive(hecs::Bundle)]
+ pub(super) struct SurfaceBundle {
+     pub client: client::wl_surface::WlSurface,
+@@ -1450,13 +1453,20 @@ impl Event for c_dmabuf::zwp_linux_dmabuf_feedback_v1::Event {
+ impl Event for zwp_relative_pointer_v1::Event {
+     fn handle<C: XConnection>(self, target: Entity, state: &mut ServerState<C>) {
+         let server = state.world.get::<&RelativePointerServer>(target).unwrap();
++        let pointer_entity = state.world.get::<&PointerEntity>(target).unwrap().0;
++        let scale = state
++            .world
++            .get::<&SurfaceScaleFactor>(pointer_entity)
++            .map(|s| s.0)
++            .unwrap_or(1.0);
++
+         simple_event_shunt! {
+             server, self => [
+                 RelativeMotion {
+                     utime_hi,
+                     utime_lo,
+-                    dx,
+-                    dy,
++                    |dx| dx * scale,
++                    |dy| dy * scale,
+                     dx_unaccel,
+                     dy_unaccel
+                 }

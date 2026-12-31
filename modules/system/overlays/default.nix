@@ -91,6 +91,11 @@
       # toplevel ("Tried to set window without role fullscreen"), so games lose a race and open
       # tiled now and then (Factorio did). Not fixed upstream as of 2026-12-28 (fbeec71), so this
       # one has no version gate: when it stops applying, check whether upstream has fixed it.
+      #
+      # And it doesn't apply the display scale to relative motion, so in games that capture the
+      # mouse it is slower than the normal pointer by that factor (2.67x on the 4K TV: Disfigure,
+      # Enlisted). Open upstream as Supreeeme/xwayland-satellite#409, fix in #420. No version gate
+      # either: drop it once it's merged.
       xwayland-satellite = prev.xwayland-satellite.overrideAttrs (old: {
         patches =
           (old.patches or [ ])
@@ -99,7 +104,10 @@
             url = "https://github.com/Supreeeme/xwayland-satellite/commit/63cdf17f17b4ee231ef862690048549f218e8e0e.patch";
             hash = "sha256-S8CGCP7HIqyJd+eiiUxfV9fEOZummbd4AkwpnobR8wg=";
           })
-          ++ [ ../../../overlays/xwayland-satellite-early-fullscreen.patch ];
+          ++ [
+            ../../../overlays/xwayland-satellite-early-fullscreen.patch
+            ../../../overlays/xwayland-satellite-relative-motion-scale.patch
+          ];
       });
 
       # Fix gamescope 3.16.22 swapchain handling for Wayland compositors:
