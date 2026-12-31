@@ -31,7 +31,7 @@
       openrgb = {
         enable = true;
         motherboard = "intel";
-        profile = ./Aquamarine.orp;
+        color = "00FF77"; # aquamarine
       };
       keyboard-debounce.enable = true;
       spacenavd.enable = true;

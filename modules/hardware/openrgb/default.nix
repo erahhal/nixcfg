@@ -3,7 +3,7 @@ let
   userParams = config.hostParams.user;
   cfg = config.nixcfg.hardware.openrgb;
   srv = config.services.hardware.openrgb;
-  profileName = lib.removeSuffix ".orp" (baseNameOf cfg.profile);
+  colorArgs = "--mode direct --color ${cfg.color}";
 
   hsvType = lib.types.submodule {
     options = {
@@ -32,10 +32,18 @@ in {
       description = "Motherboard vendor, selects the SMBus kernel driver used for RGB detection.";
     };
 
-    profile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
+    color = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[0-9A-Fa-f]{6}");
       default = null;
-      description = ".orp profile the server applies at startup. Its filename (minus extension) is the profile name.";
+      example = "00FF77";
+      description = ''
+        RRGGBB colour the server gives every LED at startup and after resume.
+
+        Deliberately not an OpenRGB profile: those only apply to a controller
+        whose firmware version and serial match the saved ones exactly, and
+        OpenRGB prints "Profile loaded successfully" even when nothing matched.
+        A controller firmware change is enough to break one silently.
+      '';
     };
 
     usage = {
@@ -44,7 +52,7 @@ in {
         utilisation and every other controller follows CPU, so on a desktop
         the card lights up with its own load and the case lights with the
         CPU's. This owns the LEDs outright: it rewrites them every tick, so a
-        static `profile` alongside it only decides what they look like in the
+        static `color` alongside it only decides what they look like in the
         moment before the first update lands
       '';
 
@@ -159,44 +167,30 @@ in {
       motherboard = cfg.motherboard;
     };
 
-    systemd.tmpfiles.rules = lib.mkIf (cfg.profile != null) [
-      "L+ /var/lib/OpenRGB/${profileName}.orp - - - - ${cfg.profile}"
-    ];
-
     systemd.services.openrgb.serviceConfig.ExecStart =
-      lib.mkIf (cfg.profile != null) (lib.mkForce
-        "${srv.package}/bin/openrgb --server --server-port ${toString srv.server.port} --profile ${profileName}");
+      lib.mkIf (cfg.color != null) (lib.mkForce
+        "${srv.package}/bin/openrgb --server --server-port ${toString srv.server.port} ${colorArgs}");
 
     ## The controllers lose their state across S3 and come back at their
-    ## firmware default (dark), but the server keeps running, so the profile
+    ## firmware default (dark), but the server keeps running, so the colour
     ## it applied at startup is never re-pushed. Send it again through the
     ## SDK port instead of restarting the server: a restart re-detects every
     ## device and drops the tray applet's connection.
-    systemd.services.openrgb-resume = lib.mkIf (cfg.profile != null) {
-      description = "Reapply the OpenRGB profile after resume";
+    systemd.services.openrgb-resume = lib.mkIf (cfg.color != null) {
+      description = "Reapply the OpenRGB colour after resume";
       after = [ "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target" ];
       wantedBy = [ "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target" ];
       serviceConfig = {
         Type = "oneshot";
-        ## OpenRGB resolves its config directory from $HOME and falls back to
-        ## the working directory when that is unset, which is how the profile
-        ## ends up read from /var/lib/OpenRGB. Match the server exactly: set
-        ## no User= (systemd would then set HOME=/root) and the same WorkingDirectory,
-        ## or the client looks in /root/.config/OpenRGB and finds no profile.
         WorkingDirectory = "/var/lib/OpenRGB";
-        ExecStart = pkgs.writeShellScript "openrgb-reapply-profile" ''
-          ## The client exits 0 whether or not the profile applied, so its
-          ## output is the only success signal. Retry: the bus may need a
-          ## moment after resume.
-          for _ in $(seq 1 10); do
-            if ${srv.package}/bin/openrgb --client 127.0.0.1:${toString srv.server.port} \
-                 --profile ${profileName} 2>&1 | grep -q 'Profile loaded successfully'; then
-              exit 0
-            fi
-            sleep 1
+        ExecStart = pkgs.writeShellScript "openrgb-reapply-color" ''
+          ## The client can't tell us whether the write reached the LEDs, and
+          ## the bus may need a moment after resume, so just send it a few times.
+          for _ in 1 2 3; do
+            ${srv.package}/bin/openrgb --client 127.0.0.1:${toString srv.server.port} \
+              --nodetect ${colorArgs} || true
+            sleep 2
           done
-          echo "openrgb: profile ${profileName} did not apply after resume" >&2
-          exit 1
         '';
       };
     };
