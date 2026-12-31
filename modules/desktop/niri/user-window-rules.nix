@@ -38,6 +38,8 @@ in
       { matches = [{ app-id = "^UDKGame-Linux$"; }]; open-fullscreen = true; }
       # Cogs starts windowed and has no fullscreen setting, but follows the size niri gives it.
       { matches = [{ app-id = "^Cogs\\.x86_64$"; }]; open-fullscreen = true; }
+      # Beat Saber's view on the desktop while playing in VR: starts in a window.
+      { matches = [{ app-id = "^steam_app_620980$"; }]; open-fullscreen = true; }
       {
         matches = [
           { app-id = "steam"; }
