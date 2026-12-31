@@ -781,11 +781,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1798756950,
-        "narHash": "sha256-rOK9JTOSGpTakamb42gPXY/9WxeRx6UaLhW/PnWQpM0=",
+        "lastModified": 1798758896,
+        "narHash": "sha256-yVtiu661TmNdtr7B5QSu/Xsn2XSvU6P6huJjXN2FTwk=",
         "ref": "main",
-        "rev": "61f29e08cb6d18d99fc4b08b3bc93b28e544e684",
-        "revCount": 699,
+        "rev": "937eb2f8ee9c4b18787c4e3d94b177f22e461f71",
+        "revCount": 700,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/homefree/genai-server.git"
       },
@@ -797,11 +797,11 @@
     },
     "genai-server-nsfw": {
       "locked": {
-        "lastModified": 1794612042,
-        "narHash": "sha256-EDJ4vahV75R6H6uFi6yc5XdsSfkIvm2DjWJuL7KJECI=",
+        "lastModified": 1798758893,
+        "narHash": "sha256-6ndAxaRSC9O2U4dr/d5sb0cVBcJTN6UcPMXSPVNfWYs=",
         "ref": "main",
-        "rev": "143a958555403158cd4d13de08e768fedd9ed6b1",
-        "revCount": 22,
+        "rev": "b798f9c165667d789d1018a191def2ca61302191",
+        "revCount": 23,
         "type": "git",
         "url": "file:///home/erahhal/Code/genai-server-nsfw"
       },
@@ -816,11 +816,11 @@
         "genai-server-nsfw": "genai-server-nsfw"
       },
       "locked": {
-        "lastModified": 1798451084,
-        "narHash": "sha256-RpbWdDv2uB8eImBYLlynsVfUDIeifD+ZodLkQPgm9uo=",
+        "lastModified": 1798758895,
+        "narHash": "sha256-v8aNBQ9mVEmAe3GaqJ4gGbudwc5uDXdIHf8tq44Ykt8=",
         "ref": "main",
-        "rev": "76474ed670c0ca50e600d2beb01ed8f1c830af50",
-        "revCount": 58,
+        "rev": "831df5f5b96453dad89bc8a107fbd28182b12048",
+        "revCount": 59,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/erahhal/genai-server-private.git"
       },
