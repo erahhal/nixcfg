@@ -657,6 +657,9 @@ in
         ## Video editing
 
         kdePackages.kdenlive
+        ## Marks and exports many clips of a long video without encoding.
+        ## Cuts begin at a keyframe; for training clips see mpv's i/o/x below.
+        losslesscut-bin
         shotcut
 
         ## desktop
@@ -793,6 +796,14 @@ in
       # hwdec=vulkan
       # gpu-context=waylandvk
 
+    '';
+
+    ## i/o mark a clip, x saves it as part of a training dataset, X picks which.
+    xdg.configFile."mpv/scripts/training-clips.lua".source = ./training-clips.lua;
+    xdg.configFile."mpv/script-opts/training_clips.conf".text = ''
+      root=/mnt/storage/genai-archive/training
+      ffmpeg=${pkgs.ffmpeg}/bin/ffmpeg
+      mkdir=${pkgs.coreutils}/bin/mkdir
     '';
 
     xdg.configFile."mpv/input.conf".text = ''
