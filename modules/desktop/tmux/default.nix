@@ -116,7 +116,7 @@ let
   claudeFork = "${tmux-claude-fork}/bin/tmux-claude-fork";
 
   # Read during evaluation, so a host of another architecture supplies one built
-  # for the evaluating machine (modules/hosts/veriton/terminal.nix).
+  # for the evaluating machine (flake-modules/veriton-home.nix).
   tmux-conf = pkgs.tmux-conf or (pkgs.callPackage ../../../pkgs/tmux-conf {});
   tmuxConfBase = builtins.readFile "${tmux-conf}/.tmux.conf";
   tmuxConfLocal = builtins.readFile "${tmux-conf}/.tmux.conf.local";

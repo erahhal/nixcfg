@@ -1,6 +1,6 @@
 # The shell: zsh with its plugins, prompt and history. A home-manager module with
 # nothing graphical in it, shared with the headless veriton nodes
-# (modules/hosts/veriton/terminal.nix).
+# (flake-modules/veriton-home.nix).
 { config, lib, pkgs, userParams, ... }:
 {
   programs.direnv = {

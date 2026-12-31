@@ -1,5 +1,5 @@
 # The part of the theme a terminal shows, shared with the headless veriton nodes
-# (modules/hosts/veriton/terminal.nix).
+# (flake-modules/veriton-home.nix).
 { ... }:
 {
   # --- lsd colors (custom theme for light mode readability) ---

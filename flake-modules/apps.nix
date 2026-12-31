@@ -76,26 +76,14 @@
       home-node = mkApp "nixcfg-home-node" {
         runtimeInputs = [ pkgs.nix pkgs.openssh ];
         text = ''
+          export NIX_SSHOPTS="-o StrictHostKeyChecking=accept-new"
           target="erahhal@''${1:?usage: nix run .#home-node -- <address>}"
           attr=.#veritonHome.activationPackage
           drv=$(nix eval --raw "$attr.drvPath")
           out=$(nix eval --raw "$attr.outPath")
           nix build -L --no-link --eval-store auto --store "ssh-ng://$target" "$drv^*"
           # shellcheck disable=SC2029
-          ssh "$target" "$out/activate"
-        '';
-      };
-
-      # Deploy a headless ARM node (veriton-1, veriton-2) from here. This
-      # machine evaluates, so the node needs no access to the private inputs,
-      # and the node builds, because this one cannot build aarch64.
-      switch-node = mkApp "nixcfg-switch-node" {
-        runtimeInputs = [ pkgs.nixos-rebuild-ng ];
-        text = ''
-          node="''${1:?usage: nix run .#switch-node -- <host> [address]}"
-          target="root@''${2:-$node.lan}"
-          nixos-rebuild switch --flake ".#$node" \
-            --build-host "$target" --target-host "$target" -L
+          ssh -o StrictHostKeyChecking=accept-new "$target" "$out/activate"
         '';
       };
 

@@ -6,11 +6,11 @@
 { inputs, lib, pkgs, terminalUser, terminalColors, ... }:
 {
   imports = [
-    ../../base-user/shell.nix
-    ../../desktop/theme/terminal.nix
-    ../../desktop/tmux
-    ../../desktop/btop
-    ../../programs/vifm
+    ../base-user/shell.nix
+    ../desktop/theme/terminal.nix
+    ../desktop/tmux
+    ../desktop/btop
+    ../programs/vifm
     inputs.nixvim-config.homeManagerModules.default
   ];
 
