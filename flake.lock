@@ -781,11 +781,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1798689441,
-        "narHash": "sha256-28f3MYG8xX+V4mHF0ZXRwMn1lTF4GlVAcUhPbkH/Heg=",
+        "lastModified": 1798690342,
+        "narHash": "sha256-V+yNYNoMhdhr38FN9/xSo0hcLIvGPvBo5WmOsK0ozz0=",
         "ref": "main",
-        "rev": "63778d5d66f14fb5e029eb7c19ece3525452a0fa",
-        "revCount": 691,
+        "rev": "505643b25045fb0f2d65b2161ad739621bcd6c65",
+        "revCount": 692,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/homefree/genai-server.git"
       },
