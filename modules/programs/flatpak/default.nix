@@ -219,14 +219,24 @@ let
   # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
   # the headset's audio through udev as a USB device. The Index's speakers are DisplayPort audio on
   # the GPU, so that never matches, and game audio stays on the desktop output (TV/receiver).
-  # PipeWire names HDMI/DP sinks after the connected display ("… [Index HMD]"), so this does the
-  # switch itself: while SteamVR's compositor runs, the headset sink is the default; afterwards the
-  # previous default comes back, unless another output was picked by hand in the meantime.
+  # PipeWire knows which port the headset is on, so this does the switch itself: while SteamVR's
+  # compositor runs, the headset sink is the default; afterwards the previous default comes back,
+  # unless another output was picked by hand in the meantime. The sink's description can't be used
+  # to find it: it only gets "[Index HMD]" if the headset was there when the sink was created, and
+  # one that is rebooted at login (steamvr-wake-index) comes up after that.
   steamvr-hmd-audio = pkgs.writeShellScript "steamvr-hmd-audio" ''
     PATH=${lib.makeBinPath [ pkgs.pulseaudio pkgs.pipewire pkgs.gawk pkgs.gnugrep pkgs.coreutils ]}
 
     hmd_sink() {
-      pactl list sinks | awk '/^\tName:/ { n = $2 } /^\tDescription:.*\[Index HMD\]/ { print n; exit }'
+      # Find the port the headset is on, then the sink playing to that port.
+      { pactl list cards; pactl list sinks; } | awk '
+        /^Card #/ { in_sinks = 0 }
+        /^Sink #/ { in_sinks = 1 }
+        /^\tName:/ { name = $2; id = $2; sub(/^alsa_(card|output)\./, "", id) }
+        !in_sinks && /^\t\t[^\t ]+: .*\(type: / { port = $1; sub(/:$/, "", port) }
+        !in_sinks && /device\.product\.name = "Index HMD"/ && port { card = id; hmd = port }
+        in_sinks && /^\tActive Port:/ && hmd && $3 == hmd && index(id, card ".") == 1 { print name; exit }
+      '
     }
     configured_sink() {
       pw-metadata -n default 0 default.configured.audio.sink 2>/dev/null \
