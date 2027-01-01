@@ -151,6 +151,12 @@
   ## ~65GB) that is worth a 7s wait. 30min is deliberately longer than any
   ## hand-started render, since idleness is measured by connections.
   services.genai-server.comfyui.idleStopMinutes = 30;
+  ## The portal's Training page offers this card too, for LoRAs. The studio and
+  ## the chat models here wait while one trains.
+  services.genai-server.training = {
+    enable = true;
+    datasets = "/mnt/genai-archive/training";
+  };
   ## The bulk media sets this box runs, DECLARED rather than fetched by
   ## hand. Everything else in mediaModels is downloaded because it is
   ## declared; these two are held back by comfyui.optInModelSets purely on
