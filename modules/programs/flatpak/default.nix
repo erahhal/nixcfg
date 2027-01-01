@@ -17,24 +17,8 @@ let
     '';
   };
 
-  # Links SteamVR needs that point into Steam libraries. Steam decides at runtime which library
-  # holds each tool (and moves them), so Nix can't hold the targets; this finds them and keeps
-  # the links current.
-  #
-  # 1. OpenXR runtime, like SteamVR's own "Set as default" button. OpenXR games (Beat Saber...)
-  #    find the runtime through $XDG_CONFIG_HOME/openxr/1/active_runtime.json (64-bit) and
-  #    active_runtime.i686.json (32-bit). SteamVR's default-runtime check looks at both, against
-  #    its steamxr_linux{64,32}.json. Without them: "OpenXR Runtime was not found". The Flathub
-  #    wrapper makes $XDG_CONFIG_HOME (…/config) a symlink to …/.config
-  #    (FLATPAK_STEAM_UPDATE_SYMLINKS); writing to .config also works before Steam's first run.
-  # 2. SteamVR Home's launcher (steamtours.sh) relaunches itself through
-  #    ~/.steam/bin/steam-runtime/run.sh. With the steamrt64 client ~/.steam/bin leads to
-  #    Steam/steamrt32, which has no steam-runtime, so Home relaunches several times a second and
-  #    every game launch waits behind it. SteamVR's other scripts use the Legacy Steam Runtime tool
-  #    instead; link that where Home looks (ValveSoftware/SteamVR-for-Linux#899).
-  steamvr-runtime-links = pkgs.writeShellScript "steamvr-runtime-links" ''
-    sandbox="$HOME/.var/app/com.valvesoftware.Steam"
-
+  # Shell snippet: find_tool, for things installed in any Steam library. Needs $sandbox.
+  findSteamTool = ''
     # Library paths as Steam sees them in the sandbox. The main library (~/.local/share/Steam)
     # and extra drives are granted at the same path, so they also resolve on the host.
     mapfile -t libraries < <(
@@ -54,7 +38,27 @@ let
         fi
       done
     }
+  '';
 
+  # Links SteamVR needs that point into Steam libraries. Steam decides at runtime which library
+  # holds each tool (and moves them), so Nix can't hold the targets; this finds them and keeps
+  # the links current.
+  #
+  # 1. OpenXR runtime, like SteamVR's own "Set as default" button. OpenXR games (Beat Saber...)
+  #    find the runtime through $XDG_CONFIG_HOME/openxr/1/active_runtime.json (64-bit) and
+  #    active_runtime.i686.json (32-bit). SteamVR's default-runtime check looks at both, against
+  #    its steamxr_linux{64,32}.json. Without them: "OpenXR Runtime was not found". The Flathub
+  #    wrapper makes $XDG_CONFIG_HOME (…/config) a symlink to …/.config
+  #    (FLATPAK_STEAM_UPDATE_SYMLINKS); writing to .config also works before Steam's first run.
+  # 2. SteamVR Home's launcher (steamtours.sh) relaunches itself through
+  #    ~/.steam/bin/steam-runtime/run.sh. With the steamrt64 client ~/.steam/bin leads to
+  #    Steam/steamrt32, which has no steam-runtime, so Home relaunches several times a second and
+  #    every game launch waits behind it. SteamVR's other scripts use the Legacy Steam Runtime tool
+  #    instead; link that where Home looks (ValveSoftware/SteamVR-for-Linux#899).
+  steamvr-runtime-links = pkgs.writeShellScript "steamvr-runtime-links" ''
+    sandbox="$HOME/.var/app/com.valvesoftware.Steam"
+
+    ${findSteamTool}
     link() {
       if [ "$(readlink "$1")" != "$2" ]; then
         ln -sfn "$2" "$1"
@@ -126,6 +130,68 @@ let
     [ -f "$config" ] || exit 0
     exec ${pkgs.python3}/bin/python3 ${./steam-compat-tools.py} "$config" \
       ${lib.escapeShellArg (builtins.toJSON cfg.steamCompatTools)}
+  '';
+
+  # Since 2026-12-28 the Valve Index on msi-linux comes up at boot with its USB side working but
+  # without giving the GPU its EDID. The NVIDIA driver then makes one up (vendor NVD, product 0), the
+  # compositor has no headset to lease to SteamVR, and games run with a black headset (error 496).
+  # Re-probing the connector doesn't help; rebooting the headset does, in a few seconds. Checked
+  # once per login, so a headset that never recovers isn't rebooted over and over.
+  steamvr-wake-index = pkgs.writeShellScript "steamvr-wake-index" ''
+    sandbox="$HOME/.var/app/com.valvesoftware.Steam"
+    drm="''${DRM_ROOT:-/sys/class/drm}"
+    hidraw="''${HIDRAW_ROOT:-/sys/class/hidraw}"
+
+    ${findSteamTool}
+
+    index_serial() {
+      ${pkgs.gnugrep}/bin/grep -lsi '^HID_ID=0003:000028DE:00002300$' "$hidraw"/*/device/uevent \
+        | head -n1 | xargs -r ${pkgs.gnused}/bin/sed -n 's/^HID_UNIQ=//p'
+    }
+
+    has_index_display() {
+      ${pkgs.gnugrep}/bin/grep -qsa 'Index HMD' "$drm"/card*-DP-*/edid
+    }
+
+    # A DisplayPort with something attached that hasn't identified itself.
+    has_unknown_display() {
+      local port id
+      for port in "$drm"/card*-DP-*; do
+        [ "$(cat "$port/status" 2>/dev/null)" = connected ] || continue
+        id="$(${pkgs.coreutils}/bin/od -An -tx1 -j8 -N4 "$port/edid" 2>/dev/null | tr -d ' ')"
+        case "$id" in "" | 3ac40000) return 0 ;; esac
+      done
+      return 1
+    }
+
+    serial="$(index_serial)"
+    [ -n "$serial" ] || exit 0
+    ! has_index_display && has_unknown_display || exit 0
+    if ${pkgs.procps}/bin/pgrep -x vrserver > /dev/null; then
+      echo "The Index has no display, but SteamVR is running: not rebooting the headset"
+      exit 0
+    fi
+
+    steamvr="$(find_tool SteamVR tools/lighthouse/bin/linux64/lighthouse_console)"
+    if [ -z "$steamvr" ]; then
+      echo "The Index has no display, and SteamVR's lighthouse_console isn't installed"
+      exit 0
+    fi
+
+    echo "The Index has no display: rebooting the headset"
+    printf 'serial %s\nsleep 1000\n%s\nsleep 1000\nquit\n' "$serial" "''${INDEX_COMMAND:-reboot}" \
+      | LD_LIBRARY_PATH="$steamvr/bin/linux64" ${pkgs.coreutils}/bin/timeout 20 \
+        "$steamvr/tools/lighthouse/bin/linux64/lighthouse_console"
+
+    for _ in {1..15}; do
+      if has_index_display; then
+        echo "The Index's display is back"
+        exit 0
+      fi
+      sleep 1
+    done
+    echo "The Index still has no display after a reboot"
+    exit 1
   '';
 
   # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
@@ -379,6 +445,14 @@ SCRIPT
         Service = {
           ExecStart = "${steamvr-hmd-audio}";
           Restart = "on-failure";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
+      systemd.user.services.steamvr-wake-index = {
+        Unit.Description = "Reboot a Valve Index that came up without its display";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${steamvr-wake-index}";
         };
         Install.WantedBy = [ "graphical-session.target" ];
       };
