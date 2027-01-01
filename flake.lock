@@ -1587,11 +1587,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798835697,
-        "narHash": "sha256-iTvLlDKfSz55YNAvACD7DbGPbVVrHtTI7ETlk3x38Eg=",
+        "lastModified": 1798837201,
+        "narHash": "sha256-L0MQNhx7XG8efnRFU+c0cmSgVB+PGUKTAgojuEexVrE=",
         "owner": "erahhal",
         "repo": "nixcfg-niri",
-        "rev": "57230865a19394b7670f7275e8e5ecd1ad5dc313",
+        "rev": "12bedf8a4a3394af0b866254696d33247b299c33",
         "type": "github"
       },
       "original": {
