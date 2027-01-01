@@ -194,6 +194,28 @@ let
     exit 1
   '';
 
+  # Beat Saber opens fullscreen like every Steam game here, then seconds later makes its view on the
+  # desktop a 1280x720 window, because its settings.ini says so. Corrected at login; the game reads the
+  # file when it starts.
+  beat-saber-fullscreen = pkgs.writeShellScript "beat-saber-fullscreen" ''
+    sandbox="$HOME/.var/app/com.valvesoftware.Steam"
+
+    ${findSteamTool}
+
+    for library in "''${libraries[@]}"; do
+      settings="$library/steamapps/compatdata/620980/pfx/drive_c/users/steamuser/AppData/LocalLow/Hyperbolic Magnetism/Beat Saber/settings.ini"
+      if ${pkgs.gnugrep}/bin/grep -qs '^window\.fullscreen=false' "$settings"; then
+        # Only the value changes, so the file's CRLF line endings stay.
+        ${pkgs.gnused}/bin/sed -i \
+          -e 's/^window\.fullscreen=false/window.fullscreen=true/' \
+          -e 's/^window\.resolution\.x=1280/window.resolution.x=1920/' \
+          -e 's/^window\.resolution\.y=720/window.resolution.y=1080/' \
+          "$settings"
+        echo "Set fullscreen in $settings"
+      fi
+    done
+  '';
+
   # SteamVR moves the default audio output to the headset only when its lighthouse driver finds
   # the headset's audio through udev as a USB device. The Index's speakers are DisplayPort audio on
   # the GPU, so that never matches, and game audio stays on the desktop output (TV/receiver).
@@ -455,6 +477,14 @@ SCRIPT
           ExecStart = "${steamvr-wake-index}";
         };
         Install.WantedBy = [ "graphical-session.target" ];
+      };
+      systemd.user.services.beat-saber-fullscreen = {
+        Unit.Description = "Make Beat Saber's desktop view fullscreen";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${beat-saber-fullscreen}";
+        };
+        Install.WantedBy = [ "default.target" ];
       };
       systemd.user.paths.steamvr-runtime-links = {
         Unit.Description = "Watch Steam library folders for SteamVR and the Legacy Steam Runtime";
