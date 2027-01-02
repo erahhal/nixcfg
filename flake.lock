@@ -816,11 +816,11 @@
         "genai-server-nsfw": "genai-server-nsfw"
       },
       "locked": {
-        "lastModified": 1798758895,
-        "narHash": "sha256-v8aNBQ9mVEmAe3GaqJ4gGbudwc5uDXdIHf8tq44Ykt8=",
+        "lastModified": 1798879626,
+        "narHash": "sha256-PsCITuvL/TIhfbJZT2vKIQNDCn1gwo1CPlqy766MlPI=",
         "ref": "main",
-        "rev": "831df5f5b96453dad89bc8a107fbd28182b12048",
-        "revCount": 59,
+        "rev": "c90850ca0fa3050f7faab71c0dd4d78d6673c009",
+        "revCount": 60,
         "type": "git",
         "url": "ssh://git@git.homefree.host:3022/erahhal/genai-server-private.git"
       },
