@@ -12,6 +12,11 @@ in
     # Override home-manager's Restart=always to prevent blocking graphical-session.target stop
     systemd.user.services.kanshi.Service.Restart = lib.mkForce "on-failure";
 
+    # Not under niri: niri.nix already sets these outputs up, and applying a profile makes niri drop
+    # its settings for every output the profile doesn't name. That lost the rules that keep the Valve
+    # Index from becoming a desktop screen, so after sleep the workspaces moved to it.
+    systemd.user.services.kanshi.Unit.ConditionEnvironment = lib.mkForce [ "WAYLAND_DISPLAY" "!XDG_CURRENT_DESKTOP=niri" ];
+
     services.kanshi = {
       enable = true;
       systemdTarget = "graphical-session.target";

@@ -136,8 +136,8 @@ let
   # without giving the GPU its EDID. The NVIDIA driver then makes one up (vendor NVD, product 0), the
   # compositor has no headset to lease to SteamVR, and games run with a black headset (error 496).
   # The same happens when the PC wakes from sleep. Re-probing the connector doesn't help; rebooting
-  # the headset does, in a few seconds. Checked once per login and wake-up, so a headset that never
-  # recovers isn't rebooted over and over.
+  # the headset does, in a few seconds. Right after waking, one reboot isn't always enough, so it
+  # gets two per login or wake-up, and a headset that never recovers isn't rebooted over and over.
   steamvr-wake-index = pkgs.writeShellScript "steamvr-wake-index" ''
     sandbox="$HOME/.var/app/com.valvesoftware.Steam"
     drm="''${DRM_ROOT:-/sys/class/drm}"
@@ -179,19 +179,25 @@ let
       exit 0
     fi
 
-    echo "The Index has no display: rebooting the headset"
-    printf 'serial %s\nsleep 1000\n%s\nsleep 1000\nquit\n' "$serial" "''${INDEX_COMMAND:-reboot}" \
-      | LD_LIBRARY_PATH="$steamvr/bin/linux64" ${pkgs.coreutils}/bin/timeout 20 \
-        "$steamvr/tools/lighthouse/bin/linux64/lighthouse_console"
-
-    for _ in {1..15}; do
-      if has_index_display; then
-        echo "The Index's display is back"
+    for attempt in 1 2; do
+      if ${pkgs.procps}/bin/pgrep -x vrserver > /dev/null; then
+        echo "SteamVR has started: not rebooting the headset again"
         exit 0
       fi
-      sleep 1
+      echo "The Index has no display: rebooting the headset (attempt $attempt)"
+      printf 'serial %s\nsleep 1000\n%s\nsleep 1000\nquit\n' "$serial" "''${INDEX_COMMAND:-reboot}" \
+        | LD_LIBRARY_PATH="$steamvr/bin/linux64" ${pkgs.coreutils}/bin/timeout 20 \
+          "$steamvr/tools/lighthouse/bin/linux64/lighthouse_console"
+
+      for _ in {1..15}; do
+        if has_index_display; then
+          echo "The Index's display is back"
+          exit 0
+        fi
+        sleep 1
+      done
     done
-    echo "The Index still has no display after a reboot"
+    echo "The Index still has no display after two reboots"
     exit 1
   '';
 
@@ -565,6 +571,12 @@ SCRIPT
         done
       '';
     };
+
+    # The Index's USB hubs (the link box, 28de:2613, and what hangs off it) woke the PC seconds
+    # after it went to sleep. Mice and keyboards can still wake it.
+    services.udev.extraRules = ''
+      ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="2613", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+    '';
 
     # Waking from sleep loses the Index's display like booting does. Started a few seconds later,
     # when the displays have settled; does nothing when there is no Index or it is fine.
