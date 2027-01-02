@@ -503,6 +503,19 @@ SCRIPT
         };
         Install.WantedBy = [ "default.target" ];
       };
+      # Run at login, and again when a game gets its Wine prefix on its first launch.
+      systemd.user.services.rpg-maker-fullscreen = {
+        Unit.Description = "Make RPG Maker VX Ace games start fullscreen";
+        Service = {
+          ExecStart = "${pkgs.python3}/bin/python3 ${./rpg-maker-fullscreen.py} %h/.local/share/Steam %h/.var/app/com.valvesoftware.Steam/.local/share/Steam";
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+      systemd.user.paths.rpg-maker-fullscreen = {
+        Unit.Description = "Watch for new Wine prefixes of Steam games";
+        Path.PathChanged = "%h/.local/share/Steam/steamapps/compatdata";
+        Install.WantedBy = [ "default.target" ];
+      };
       systemd.user.paths.steamvr-runtime-links = {
         Unit.Description = "Watch Steam library folders for SteamVR and the Legacy Steam Runtime";
         Path.PathChanged = [
