@@ -135,8 +135,9 @@ let
   # Since 2026-12-28 the Valve Index on msi-linux comes up at boot with its USB side working but
   # without giving the GPU its EDID. The NVIDIA driver then makes one up (vendor NVD, product 0), the
   # compositor has no headset to lease to SteamVR, and games run with a black headset (error 496).
-  # Re-probing the connector doesn't help; rebooting the headset does, in a few seconds. Checked
-  # once per login, so a headset that never recovers isn't rebooted over and over.
+  # The same happens when the PC wakes from sleep. Re-probing the connector doesn't help; rebooting
+  # the headset does, in a few seconds. Checked once per login and wake-up, so a headset that never
+  # recovers isn't rebooted over and over.
   steamvr-wake-index = pkgs.writeShellScript "steamvr-wake-index" ''
     sandbox="$HOME/.var/app/com.valvesoftware.Steam"
     drm="''${DRM_ROOT:-/sys/class/drm}"
@@ -564,6 +565,14 @@ SCRIPT
         done
       '';
     };
+
+    # Waking from sleep loses the Index's display like booting does. Started a few seconds later,
+    # when the displays have settled; does nothing when there is no Index or it is fine.
+    powerManagement.resumeCommands = ''
+      ${pkgs.systemd}/bin/systemd-run --quiet --collect --on-active=5 --timer-property=AccuracySec=1s \
+        ${pkgs.systemd}/bin/systemctl --user --machine=${userParams.username}@.host \
+        start --no-block steamvr-wake-index.service || true
+    '';
 
     # SteamVR Flatpak fix
     systemd.services.steamvr-flatpak-fix = {

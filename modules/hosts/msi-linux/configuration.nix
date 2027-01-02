@@ -8,6 +8,16 @@
   # (e.g. man configuration.nix or on https://nixos.org/nixos/options.html).
   system.stateVersion = "24.11"; # Did you read the comment?
 
+  # Keep the Valve Index for SteamVR even while it can't say what it is. After sleep the NVIDIA
+  # driver gives its DisplayPort a made-up 640x480 monitor, no longer marked as a headset, but niri
+  # still knows it by the Index's name. So the "Nvidia 0x0000 Unknown" rule in niri.nix doesn't
+  # match, and niri moved the whole desktop there. niri-flake's settings don't have drm-lease yet.
+  nixcfg-niri.desktop.niriExtraConfig = ''
+    output "Valve Corporation Index HMD 0x92B574CE" {
+        drm-lease
+    }
+  '';
+
   nixcfg = {
     desktop = {
       enable = true;
