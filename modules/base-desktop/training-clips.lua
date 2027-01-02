@@ -131,7 +131,11 @@ local function datasets()
     for _, d in ipairs(utils.readdir(top, "dirs") or {}) do
         if d:match("^%w") then
             local p = utils.join_path(top, d)
-            local subs = utils.readdir(p, "dirs") or {}
+            local subs = {}
+            for _, s in ipairs(utils.readdir(p, "dirs") or {}) do
+                -- Pictures that go with the clips of this one.
+                if s ~= "references" then subs[#subs + 1] = s end
+            end
             if #subs == 0 or #(utils.readdir(p, "files") or {}) > 0 then out[#out + 1] = d end
             for _, s in ipairs(subs) do
                 if s:match("^%w") then out[#out + 1] = d .. "/" .. s end
